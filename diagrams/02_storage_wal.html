@@ -1,0 +1,67 @@
+﻿<!DOCTYPE html><html><head><meta charset="utf-8"><style>body { margin:0; padding:32px; background:#FFFFFF; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif; color:#0F172A; box-sizing:border-box; }
+.hdr { display:flex; align-items:center; justify-content:space-between; margin-bottom:20px; border-bottom:2px solid #E2E8F0; padding-bottom:12px; }
+.title { font-size:24px; font-weight:700; color:#1D1B4B; }
+.tag { font-size:12px; font-weight:600; color:#FFFFFF; background:#2563EB; padding:4px 12px; border-radius:999px; }
+.sub { font-size:13px; color:#475569; margin-top:4px; }
+svg text { font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif; }</style></head><body>
+<div class="hdr"><div><div class="title">D2 · Storage Architecture: .notepkg Bundle + WAL + Global Index</div><div class="sub">Resolves v2.0 §5.3 contradiction: workspace-global encrypted search_index.sqlite enables &lt; 250 ms universal search across 10,000 docs</div></div><span class="tag">Notefold v3.0 · Storage</span></div>
+<svg width="1336" height="540" viewBox="0 0 1336 540" xmlns="http://www.w3.org/2000/svg">
+  <defs><marker id="arr2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#475569"/></marker></defs>
+  <!-- Left box: .notepkg -->
+  <rect x="24" y="36" width="410" height="465" rx="16" fill="#FAF7F0" stroke="#1D1B4B" stroke-width="2"/>
+  <text x="229" y="72" text-anchor="middle" font-size="16" font-weight="700" fill="#1D1B4B">Document.notepkg (Per-Document Package)</text>
+  <text x="229" y="94" text-anchor="middle" font-size="12" fill="#475569">Syncs via iCloud Drive / FileProvider · Versioned Schema</text>
+  <rect x="52" y="116" width="354" height="58" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5"/>
+  <text x="72" y="142" font-size="13" font-weight="700" fill="#0F172A">manifest.json</text>
+  <text x="72" y="162" font-size="11" fill="#475569">docID, schemaVersion, pageOrder, vaultFlag, timestamps</text>
+  <rect x="52" y="188" width="354" height="58" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5"/>
+  <text x="72" y="214" font-size="13" font-weight="700" fill="#0F172A">pages/ &amp; ink/ (binary CRDT / PKDrawing)</text>
+  <text x="72" y="234" font-size="11" fill="#475569">Per-page deltas + Version History snapshots</text>
+  <rect x="52" y="260" width="354" height="58" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5"/>
+  <text x="72" y="286" font-size="13" font-weight="700" fill="#0F172A">assets/ (content-addressed SHA-256)</text>
+  <text x="72" y="306" font-size="11" fill="#475569">PDFs, images (EXIF stripped on export), audio AAC</text>
+  <rect x="52" y="332" width="354" height="62" rx="10" fill="#ECFDF5" stroke="#1E6B47" stroke-width="1.5"/>
+  <text x="72" y="358" font-size="13" font-weight="700" fill="#1E6B47">journal.wal (Append-Only Write-Ahead Log)</text>
+  <text x="72" y="378" font-size="11" fill="#0F172A">Atomic commit before checkpoint · Crash recovery</text>
+  <rect x="52" y="408" width="354" height="66" rx="10" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.5"/>
+  <text x="72" y="434" font-size="13" font-weight="700" fill="#DC2626">vault.enc (If Locked Vault)</text>
+  <text x="72" y="454" font-size="11" fill="#0F172A">AES-256-GCM DEK wrapped w/ Argon2id KEK</text>
+
+  <!-- Arrows center -->
+  <line x1="434" y1="220" x2="514" y2="220" stroke="#1E6B47" stroke-width="2.5" marker-end="url(#arr2)"/>
+  <text x="474" y="206" text-anchor="middle" font-size="11" font-weight="700" fill="#1E6B47">Unlocked</text>
+  <line x1="434" y1="440" x2="495" y2="440" stroke="#DC2626" stroke-width="2.5"/>
+  <line x1="495" y1="422" x2="495" y2="458" stroke="#DC2626" stroke-width="3"/>
+  <text x="474" y="410" text-anchor="middle" font-size="11" font-weight="700" fill="#DC2626">BLOCKED</text>
+
+  <!-- Right Top: Global search_index.sqlite -->
+  <rect x="514" y="36" width="430" height="310" rx="16" fill="#EEF2FF" stroke="#2563EB" stroke-width="2"/>
+  <text x="729" y="72" text-anchor="middle" font-size="16" font-weight="700" fill="#1D1B4B">Global search_index.sqlite (Device-Local)</text>
+  <text x="729" y="94" text-anchor="middle" font-size="12" fill="#475569">Application Support/Notefold/index/ · SQLCipher 4 + Complete Prot.</text>
+  <rect x="542" y="118" width="374" height="62" rx="10" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.5"/>
+  <text x="562" y="144" font-size="13" font-weight="700" fill="#2563EB">FTS5 Full-Text Index (BM25)</text>
+  <text x="562" y="164" font-size="11" fill="#475569">Typed text, OCR ink, PDF text, audio transcripts</text>
+  <rect x="542" y="194" width="374" height="62" rx="10" fill="#FFFFFF" stroke="#6D28D9" stroke-width="1.5"/>
+  <text x="562" y="220" font-size="13" font-weight="700" fill="#6D28D9">sqlite-vec Embeddings (HNSW/Flat)</text>
+  <text x="562" y="240" font-size="11" fill="#475569">Semantic chunks w/ docID + page + bbox citations</text>
+  <rect x="542" y="270" width="374" height="54" rx="10" fill="#FFFFFF" stroke="#0E7490" stroke-width="1.5"/>
+  <text x="562" y="294" font-size="13" font-weight="700" fill="#0E7490">Keychain 256-bit DB Key</text>
+  <text x="562" y="313" font-size="11" fill="#475569">kSecAttrAccessibleWhenUnlockedThisDeviceOnly</text>
+
+  <!-- Right Bottom: Temp Cache -->
+  <rect x="514" y="376" width="430" height="125" rx="16" fill="#FEF3C7" stroke="#92400E" stroke-width="2"/>
+  <text x="729" y="410" text-anchor="middle" font-size="15" font-weight="700" fill="#92400E">Ephemeral Decrypted Cache (/tmp)</text>
+  <text x="729" y="434" text-anchor="middle" font-size="12" fill="#0F172A">NSURLIsExcludedFromBackupKey = true</text>
+  <text x="729" y="456" text-anchor="middle" font-size="12" fill="#475569">Zeroed &amp; purged on vault lock / app background</text>
+  <text x="729" y="478" text-anchor="middle" font-size="11" font-weight="600" fill="#92400E">Never exposed to Spotlight, QuickLook, or iCloud Backup</text>
+
+  <!-- Far Right: Consumers -->
+  <line x1="944" y1="148" x2="1008" y2="148" stroke="#475569" stroke-width="2" marker-end="url(#arr2)"/>
+  <line x1="944" y1="225" x2="1008" y2="225" stroke="#475569" stroke-width="2" marker-end="url(#arr2)"/>
+  <rect x="1008" y="96" width="302" height="186" rx="14" fill="#F8FAFC" stroke="#1D1B4B" stroke-width="2"/>
+  <text x="1159" y="132" text-anchor="middle" font-size="15" font-weight="700" fill="#1D1B4B">Fast Query Consumers</text>
+  <text x="1159" y="164" text-anchor="middle" font-size="13" fill="#0F172A">Universal Search (&lt; 250 ms warm)</text>
+  <text x="1159" y="192" text-anchor="middle" font-size="13" fill="#0F172A">Hybrid RAG Retriever (Top-K)</text>
+  <text x="1159" y="220" text-anchor="middle" font-size="13" fill="#0F172A">CoreSpotlight (Unlocked Only)</text>
+  <text x="1159" y="252" text-anchor="middle" font-size="12" font-weight="600" fill="#1E6B47">Rebuildable from .notepkg</text>
+</svg></body></html>

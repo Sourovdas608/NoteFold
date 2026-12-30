@@ -1,0 +1,121 @@
+{
+  "$schema": "https://tr.designtokens.org/format/",
+  "meta": {
+    "name": "Notefold Design System",
+    "version": "3.0.0",
+    "wcagTarget": "AA (4.5:1 normal text, 3.0:1 interactive UI borders)",
+    "updated": "2026-12-30"
+  },
+  "color": {
+    "brand": {
+      "indigo": {
+        "light": { "$value": "#1D1B4B", "$type": "color" },
+        "dark": { "$value": "#818CF8", "$type": "color" },
+        "tinted": { "$value": "#312E81", "$type": "color" }
+      },
+      "royalAzure": {
+        "light": { "$value": "#2563EB", "$type": "color", "$description": "Primary CTA fill (5.17:1 w/ #FFFFFF)" },
+        "dark": { "$value": "#60A5FA", "$type": "color", "$description": "Dark text/accent (6.79:1 on #0F172A)" },
+        "tinted": { "$value": "#1D4ED8", "$type": "color" }
+      },
+      "royalAzureFillDark": {
+        "dark": { "$value": "#4B5BD4", "$type": "color", "$description": "Dark primary CTA fill (5.61:1 w/ #FFFFFF)" }
+      }
+    },
+    "accent": {
+      "cyanText": {
+        "light": { "$value": "#0E7490", "$type": "color", "$description": "Text-safe cyan (5.36:1 on #FFFFFF)" },
+        "dark": { "$value": "#22D3EE", "$type": "color", "$description": "9.88:1 on #0F172A" }
+      },
+      "cyanDecorative": {
+        "light": { "$value": "#06B6D4", "$type": "color", "$description": "Decorative fills/waveforms ONLY" },
+        "dark": { "$value": "#0891B2", "$type": "color" }
+      },
+      "violetText": {
+        "light": { "$value": "#6D28D9", "$type": "color", "$description": "Text-safe violet (7.01:1 on #FFFFFF)" },
+        "dark": { "$value": "#A78BFA", "$type": "color", "$description": "6.56:1 on #0F172A" }
+      },
+      "violetDecorative": {
+        "light": { "$value": "#8B5CF6", "$type": "color", "$description": "Decorative sparkles/fills ONLY" },
+        "dark": { "$value": "#7C3AED", "$type": "color" }
+      }
+    },
+    "surface": {
+      "canvas": {
+        "light": { "$value": "#F8FAFC", "$type": "color" },
+        "dark": { "$value": "#0F172A", "$type": "color" },
+        "tinted": { "$value": "#EEF2FF", "$type": "color" }
+      },
+      "elevated": {
+        "light": { "$value": "#FFFFFF", "$type": "color" },
+        "dark": { "$value": "#1E293B", "$type": "color" },
+        "tinted": { "$value": "#FFFFFF", "$type": "color" }
+      },
+      "callout": {
+        "light": { "$value": "#EEF2FF", "$type": "color" },
+        "dark": { "$value": "#1E293B", "$type": "color" }
+      },
+      "paperDefault": {
+        "light": { "$value": "#FAF7F0", "$type": "color" },
+        "dark": { "$value": "#181C24", "$type": "color", "$description": "Smart Paper Inversion" }
+      }
+    },
+    "text": {
+      "primary": {
+        "light": { "$value": "#0F172A", "$type": "color" },
+        "dark": { "$value": "#F1F5F9", "$type": "color" }
+      },
+      "secondary": {
+        "light": { "$value": "#475569", "$type": "color", "$description": ">= 6.8:1 on paper/callout/canvas" },
+        "dark": { "$value": "#CBD5E1", "$type": "color" }
+      }
+    },
+    "border": {
+      "subtle": {
+        "light": { "$value": "#E2E8F0", "$type": "color", "$description": "Decorative divider ONLY" },
+        "dark": { "$value": "#334155", "$type": "color", "$description": "Decorative divider ONLY" }
+      },
+      "interactive": {
+        "light": { "$value": "#64748B", "$type": "color", "$description": "WCAG 1.4.11 >= 3.0:1 control border" },
+        "dark": { "$value": "#64748B", "$type": "color", "$description": "WCAG 1.4.11 >= 3.0:1 control border" }
+      }
+    },
+    "status": {
+      "success": {
+        "light": { "$value": "#1E6B47", "$type": "color" },
+        "dark": { "$value": "#34D399", "$type": "color" }
+      },
+      "warning": {
+        "light": { "$value": "#92400E", "$type": "color" },
+        "dark": { "$value": "#FBBF24", "$type": "color" }
+      },
+      "danger": {
+        "light": { "$value": "#DC2626", "$type": "color" },
+        "dark": { "$value": "#F87171", "$type": "color" }
+      }
+    },
+    "folder": {
+      "indigo": { "lightFill": "#3E45A0", "lightText": "#FFFFFF", "darkFill": "#3C41A2", "darkText": "#FFFFFF" },
+      "teal":   { "lightFill": "#0E7490", "lightText": "#FFFFFF", "darkFill": "#155E75", "darkText": "#FFFFFF" },
+      "amber":  { "lightFill": "#F1AE39", "lightText": "#1C1917", "darkFill": "#EFA82F", "darkText": "#1C1917" },
+      "coral":  { "lightFill": "#EE7565", "lightText": "#1C1917", "darkFill": "#EC6053", "darkText": "#1C1917" },
+      "violet": { "lightFill": "#6D28D9", "lightText": "#FFFFFF", "darkFill": "#5B21B6", "darkText": "#FFFFFF" },
+      "slate":  { "lightFill": "#334155", "lightText": "#FFFFFF", "darkFill": "#475569", "darkText": "#FFFFFF" }
+    }
+  },
+  "spacing": {
+    "base": 8,
+    "xs": 4,
+    "sm": 8,
+    "cardPad": 12,
+    "gutter": 16,
+    "section": 24
+  },
+  "radius": {
+    "chip": 8,
+    "thumb": 12,
+    "card": 16,
+    "toolbar": 20,
+    "modal": 24
+  }
+}
