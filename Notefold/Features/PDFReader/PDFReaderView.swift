@@ -1,0 +1,326 @@
+import NotefoldCore
+import PDFEngine
+import SwiftUI
+#if canImport(PDFKit) && canImport(UIKit)
+import PDFKit
+import UIKit
+#endif
+
+// MARK: - Screen 07: PDF Markup, Dual Study Utility Pill, Stamps, Tape & Hybrid Split View
+
+public struct PDFReaderView: View {
+    let doc: NotefoldDocument
+    @Bindable var state: NotefoldAppState
+    @State private var outlineSearch = ""
+    @State private var selectedStamp: PDFStampKind = .approved
+
+    public init(doc: NotefoldDocument, state: NotefoldAppState) {
+        self.doc = doc
+        self.state = state
+    }
+
+    public var body: some View {
+        VStack(spacing: 0) {
+            pdfTopBar
+
+            HStack(spacing: 0) {
+                // Collapsible Outline & Bookmarks drawer (240 pt)
+                if state.isOutlineDrawerOpen {
+                    outlineDrawer
+                }
+
+                // PDF canvas + Hybrid internal split view with Cornell notebook
+                ZStack {
+                    if state.isHybridSplitEnabled {
+                        HStack(spacing: 2) {
+                            pdfCanvasArea
+                            Divider().overlay(NFColorToken.borderInteractive)
+                            cornellCompanionPane
+                        }
+                    } else {
+                        pdfCanvasArea
+                    }
+
+                    // Dual Study Utility Pill (Live Audio Recording + Pomodoro Timekeeper)
+                    VStack {
+                        dualStudyUtilityPill
+                            .padding(.top, 10)
+                        Spacer()
+                        pdfToolCapsule
+                            .padding(.bottom, 14)
+                    }
+                }
+            }
+        }
+        .background(NFColorToken.surfaceCanvas)
+    }
+
+    private var pdfTopBar: some View {
+        HStack(spacing: 10) {
+            Button { state.isOutlineDrawerOpen.toggle() } label: {
+                Image(systemName: "sidebar.left").frame(width: 36, height: 36)
+            }
+            Button { state.activeDocumentID = nil } label: {
+                Image(systemName: "chevron.left").frame(width: 34, height: 36)
+            }
+            Text("\(doc.title)  [p. \(state.activePageIndex + 1) / \(max(1, doc.pageCount))]")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(NFColorToken.textPrimary)
+                .lineLimit(1)
+            Spacer()
+            Button {
+                state.isHybridSplitEnabled.toggle()
+            } label: {
+                Label("Split", systemImage: "rectangle.split.2x1")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(state.isHybridSplitEnabled ? NFColorToken.brandRoyalAzure : NFColorToken.textPrimary)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(state.isHybridSplitEnabled ? NFColorToken.brandRoyalAzure.opacity(0.14) : Color.clear, in: Capsule())
+            }
+            Button { state.isAIDrawerOpen.toggle() } label: {
+                Image(systemName: "sparkles").foregroundStyle(NFColorToken.accentVioletText).frame(width: 36, height: 36)
+            }
+            Button { state.showExportSheet = true } label: {
+                Image(systemName: "square.and.arrow.up").frame(width: 36, height: 36)
+            }
+        }
+        .foregroundStyle(NFColorToken.textPrimary)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(NFColorToken.surfaceElevated)
+        .overlay(alignment: .bottom) { Rectangle().fill(NFColorToken.borderSubtle).frame(height: 0.5) }
+    }
+
+    private var dualStudyUtilityPill: some View {
+        HStack(spacing: 16) {
+            // Left: Audio sync recorder
+            Button {
+                state.isRecordingAudio.toggle()
+                if state.isRecordingAudio {
+                    state.showToast("Recording active — ensure legal consent where required.")
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Circle()
+                        .fill(state.isRecordingAudio ? NFColorToken.statusDanger : NFColorToken.textSecondary)
+                        .frame(width: 9, height: 9)
+                    Image(systemName: "waveform")
+                        .foregroundStyle(state.isRecordingAudio ? NFColorToken.accentCyanDecorative : NFColorToken.textSecondary)
+                    Text(state.isRecordingAudio ? "Syncing Live Transcript" : "Record Audio")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(state.isRecordingAudio ? NFColorToken.statusSuccess : NFColorToken.textPrimary)
+                    Text(formatTime(state.recordingElapsedSeconds))
+                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(NFColorToken.textSecondary)
+                }
+            }
+            .buttonStyle(.plain)
+
+            Divider().frame(height: 18)
+
+            // Right: Pomodoro countdown
+            HStack(spacing: 8) {
+                Image(systemName: "timer")
+                    .foregroundStyle(NFColorToken.brandRoyalAzure)
+                Text(state.timekeeper.formattedDisplay)
+                    .font(.system(size: 12, weight: .bold, design: .monospaced))
+                    .foregroundStyle(NFColorToken.textPrimary)
+                Button {
+                    state.timekeeper.isRunning.toggle()
+                } label: {
+                    Image(systemName: state.timekeeper.isRunning ? "pause.circle.fill" : "play.circle.fill")
+                        .font(.system(size: 18))
+                        .foregroundStyle(NFColorToken.brandRoyalAzure)
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .nfGlassToolbar(cornerRadius: 22)
+    }
+
+    private var pdfToolCapsule: some View {
+        HStack(spacing: 4) {
+            NFToolIconButton(assetName: "nf_fountain_pen", systemName: "pencil.tip", label: "Pen", isActive: state.activeCanvasTool == .ink && !state.activePreset.tool.isHighlighter) {
+                state.activeCanvasTool = .ink
+            }
+            NFToolIconButton(assetName: "nf_chisel_highlighter", systemName: "highlighter", label: "Highlighter", isActive: state.activeCanvasTool == .ink && state.activePreset.tool.isHighlighter) {
+                state.activeCanvasTool = .ink
+                if let idx = state.penPresets.firstIndex(where: { $0.tool.isHighlighter }) { state.activePresetIndex = idx }
+            }
+            NFToolIconButton(assetName: "nf_precision_eraser", systemName: "eraser", label: "Eraser", isActive: state.activeCanvasTool == .eraser) {
+                state.activeCanvasTool = .eraser
+            }
+            NFToolIconButton(assetName: "nf_freeform_lasso", systemName: "lasso", label: "Lasso", isActive: state.activeCanvasTool == .lasso) {
+                state.activeCanvasTool = .lasso
+            }
+            NFToolIconButton(assetName: "nf_tape_tool", systemName: "rectangle.striped.horizontal", label: "Tape Tool", isActive: state.activeCanvasTool == .tape) {
+                state.addTapeStrip(to: doc.id)
+            }
+            Menu {
+                ForEach(PDFStampKind.allCases) { kind in
+                    Button(kind.rawValue) {
+                        selectedStamp = kind
+                        var anns = state.pdfAnnotationsByDoc[doc.id] ?? []
+                        anns.append(PDFAnnotationRecord(documentID: doc.id, pageIndex: state.activePageIndex, kind: .stamp, pdfPageBounds: NFRect(x: 380, y: 650, width: 130, height: 34), colorHex: "#1E6B47", text: kind.rawValue, stampKind: kind))
+                        state.pdfAnnotationsByDoc[doc.id] = anns
+                        state.showToast("Stamped '\(kind.rawValue)' in PDF page-space coordinates.")
+                    }
+                }
+            } label: {
+                VStack(spacing: 1) {
+                    Image(systemName: "seal")
+                        .font(.system(size: 16, weight: .medium))
+                }
+                .foregroundStyle(NFColorToken.textPrimary)
+                .frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("Add PDF Stamp")
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 4)
+        .nfGlassToolbar(cornerRadius: 20)
+    }
+
+    private var outlineDrawer: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Outline & Bookmarks")
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(NFColorToken.textPrimary)
+            TextField("Filter outline...", text: $outlineSearch)
+                .font(.system(size: 12))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .background(NFColorToken.surfaceCanvas, in: RoundedRectangle(cornerRadius: 8))
+                .nfInteractiveFieldBorder(cornerRadius: 8)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 6) {
+                    let outline = (1...4).map { "4.\($0) Section Topic" }
+                    ForEach(Array(outline.enumerated()), id: \.offset) { idx, title in
+                        if outlineSearch.isEmpty || title.localizedCaseInsensitiveContains(outlineSearch) {
+                            Button {
+                                state.activePageIndex = idx
+                            } label: {
+                                HStack {
+                                    Text(title)
+                                        .font(.system(size: 12, weight: state.activePageIndex == idx ? .semibold : .regular))
+                                        .foregroundStyle(state.activePageIndex == idx ? NFColorToken.brandRoyalAzure : NFColorToken.textPrimary)
+                                    Spacer()
+                                    Text("(p. \(idx + 1))")
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(NFColorToken.textSecondary)
+                                }
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 7)
+                                .background(state.activePageIndex == idx ? NFColorToken.brandRoyalAzure.opacity(0.12) : Color.clear, in: RoundedRectangle(cornerRadius: 8))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+
+                    Divider().padding(.vertical, 6)
+                    Text("BOOKMARKS")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(NFColorToken.textSecondary)
+                    ForEach(state.bookmarksByDoc[doc.id] ?? []) { bm in
+                        Button {
+                            state.activePageIndex = bm.pageIndex
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "bookmark.fill")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(NFColorToken.folderFill(.coral))
+                                Text(bm.label)
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(NFColorToken.textPrimary)
+                                    .lineLimit(1)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.vertical, 4)
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .frame(width: 240)
+        .background(.regularMaterial)
+        .overlay(alignment: .trailing) { Rectangle().fill(NFColorToken.borderSubtle).frame(width: 0.5) }
+    }
+
+    private var pdfCanvasArea: some View {
+        ZStack {
+            #if canImport(PDFKit) && canImport(UIKit)
+            if let data = state.pdfDataByDoc[doc.id] {
+                PDFKitRepresentable(data: data, pageIndex: $state.activePageIndex)
+            } else {
+                PaperTemplateCanvas(template: .blank, isDarkInverted: false)
+            }
+            #else
+            PaperTemplateCanvas(template: .blank, isDarkInverted: false)
+            #endif
+
+            // Equation Washi Tape overlays
+            ForEach(state.tapesByDoc[doc.id] ?? []) { tape in
+                WashiTapeStripView(item: tape) {
+                    if var list = state.tapesByDoc[doc.id], let idx = list.firstIndex(where: { $0.id == tape.id }) {
+                        list[idx].isRevealed.toggle()
+                        state.tapesByDoc[doc.id] = list
+                    }
+                }
+                .offset(y: 40)
+            }
+        }
+    }
+
+    private var cornellCompanionPane: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Label("Linked Cornell Notes", systemImage: "link")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(NFColorToken.statusSuccess)
+                Spacer()
+                Text("Bidirectional Link On")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(NFColorToken.textSecondary)
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 10)
+            PaperTemplateCanvas(template: .cornell, isDarkInverted: state.smartPaperInversionDefault)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .padding(8)
+        }
+        .background(NFColorToken.surfaceElevated)
+    }
+
+    private func formatTime(_ secs: Double) -> String {
+        let s = Int(secs)
+        return String(format: "%02d:%02d", s / 60, s % 60)
+    }
+}
+
+#if canImport(PDFKit) && canImport(UIKit)
+struct PDFKitRepresentable: UIViewRepresentable {
+    let data: Data
+    @Binding var pageIndex: Int
+
+    func makeUIView(context: Context) -> PDFView {
+        let view = PDFView()
+        view.autoScales = true
+        view.displayMode = .singlePageContinuous
+        view.document = PDFDocument(data: data)
+        if let page = view.document?.page(at: pageIndex) {
+            view.go(to: page)
+        }
+        return view
+    }
+
+    func updateUIView(_ view: PDFView, context: Context) {
+        if let doc = view.document, let page = doc.page(at: pageIndex), view.currentPage != page {
+            view.go(to: page)
+        }
+    }
+}
+#endif

@@ -1,0 +1,63 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.Spotlight-V100
+.Trashes
+
+# Xcode & iPadOS builds
+build/
+DerivedData/
+*.xcarchive
+*.ipa
+*.dSYM.zip
+*.dSYM
+*.moved-aside
+*.hmap
+*.xccheckout
+*.xcscmblueprint
+*.xcuserdatad/
+xcuserdata/
+project.xcworkspace/xcuserdata/
+*.xcworkspace/xcshareddata/swiftpm/configuration/
+
+# Keep shared schemes & project.pbxproj tracked so anyone can clone & build
+!Notefold/Notefold.xcodeproj/project.pbxproj
+!Notefold/Notefold.xcodeproj/xcshareddata/xcschemes/*.xcscheme
+
+# Swift Package Manager build artifacts
+.build/
+.swiftpm/xcode/package.xcworkspace/xcuserdata/
+Notefold/.build/
+Notefold/.swiftpm/
+
+# Python caches & temporary outputs
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+
+# Secrets, local keys, environment files (NEVER commit)
+.env
+.env.*
+*.p12
+*.mobileprovision
+*.pem
+*.key
+*.keystore
+GoogleService-Info.plist
+secrets.json
+
+# Local runtime scratch / backup artifacts
+NotefoldBackup/
+*.wal
+*.sqlite-wal
+*.sqlite-shm
+*.tmp
+
+# Editors
+.vscode/
+.idea/
+*.swp
+*~

@@ -1,0 +1,158 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "serialNumber": "urn:uuid:de7f6e73-6ee1-40d3-8a4e-7e108e00399d",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-30T18:57:10.182560+00:00",
+    "component": {
+      "type": "application",
+      "name": "Notefold",
+      "version": "1.0.0",
+      "description": "Local-first iPadOS note-taking app built with zero third-party runtime dependencies."
+    }
+  },
+  "components": [
+    {
+      "type": "library",
+      "name": "NotefoldCore",
+      "version": "1.0.0",
+      "description": "Internal Swift 6 package \u2014 shared domain models",
+      "licenses": [
+        {
+          "license": {
+            "name": "Proprietary"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "SecurityKit",
+      "version": "1.0.0",
+      "description": "Internal Swift 6 package \u2014 CryptoKit/Argon2id/Keychain/SSRF/EXIF",
+      "licenses": [
+        {
+          "license": {
+            "name": "Proprietary"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "InkEngine",
+      "version": "1.0.0",
+      "description": "Internal Swift 6 package \u2014 PencilKit + Metal 3 + 1-Euro + Catmull-Rom",
+      "licenses": [
+        {
+          "license": {
+            "name": "Proprietary"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "DocumentStore",
+      "version": "1.0.0",
+      "description": "Internal Swift 6 package \u2014 .notepkg + WAL + SQLite3 FTS5/Vector",
+      "licenses": [
+        {
+          "license": {
+            "name": "Proprietary"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "PDFEngine",
+      "version": "1.0.0",
+      "description": "Internal Swift 6 package \u2014 PDFKit + Vision OCR + page-space overlays",
+      "licenses": [
+        {
+          "license": {
+            "name": "Proprietary"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "TypedDocEngine",
+      "version": "1.0.0",
+      "description": "Internal Swift 6 package \u2014 blocks, Markdown, LaTeX, unit calc",
+      "licenses": [
+        {
+          "license": {
+            "name": "Proprietary"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "StudyTools",
+      "version": "1.0.0",
+      "description": "Internal Swift 6 package \u2014 FSRS/SM-2, Tape, Quiz, Audio, Timekeeper",
+      "licenses": [
+        {
+          "license": {
+            "name": "Proprietary"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "AIAgentCore",
+      "version": "1.0.0",
+      "description": "Internal Swift 6 package \u2014 LLMProvider, RAG, vault fence, tool guard",
+      "licenses": [
+        {
+          "license": {
+            "name": "Proprietary"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "SyncEngine",
+      "version": "1.0.0",
+      "description": "Internal Swift 6 package \u2014 HLC, CRDT, CloudKit, SSRF clipper",
+      "licenses": [
+        {
+          "license": {
+            "name": "Proprietary"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "NotefoldDesignSystem",
+      "version": "1.0.0",
+      "description": "Internal Swift 6 package \u2014 v3.0 WCAG AA tokens & 13 vector icons",
+      "licenses": [
+        {
+          "license": {
+            "name": "Proprietary"
+          }
+        }
+      ]
+    }
+  ],
+  "vulnerabilities": [],
+  "properties": [
+    {
+      "name": "notefold:thirdPartyDependencies",
+      "value": "0"
+    },
+    {
+      "name": "notefold:platformFrameworks",
+      "value": "SwiftUI,UIKit,PencilKit,Metal,PDFKit,Vision,AVFoundation,Speech,CryptoKit,Security,LocalAuthentication,CloudKit,StoreKit,WidgetKit,AppIntents,SQLite3,ImageIO,CoreText"
+    }
+  ]
+}

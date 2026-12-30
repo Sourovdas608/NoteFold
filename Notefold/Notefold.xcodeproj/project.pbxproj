@@ -1,0 +1,495 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		F9830CFDD40FBFE76807A84D /* NotefoldApp.swift in sources */ = {isa = PBXBuildFile; fileRef = 7585B9667A973066777AE951 /* NotefoldApp.swift */; };
+		08A0E195E02429CCBC58DC18 /* NotefoldTheme.swift in sources */ = {isa = PBXBuildFile; fileRef = 9BD55164A8E4BCFE97D4AC6D /* NotefoldTheme.swift */; };
+		B536A91800F2AF3397A4991D /* NotefoldAppState.swift in sources */ = {isa = PBXBuildFile; fileRef = 78E656B38B9F96DA53029808 /* NotefoldAppState.swift */; };
+		5E2CE2936255E179AC16D681 /* NotefoldRootView.swift in sources */ = {isa = PBXBuildFile; fileRef = 6CB6E651D6B774164B290966 /* NotefoldRootView.swift */; };
+		274239276D4FB3DB15FC5341 /* OnboardingView.swift in sources */ = {isa = PBXBuildFile; fileRef = D6B1B66ED35F89DF173BBC24 /* OnboardingView.swift */; };
+		D5B3B45BDD1F9101010B8E0C /* LibraryView.swift in sources */ = {isa = PBXBuildFile; fileRef = 93E4512738221284B3E36662 /* LibraryView.swift */; };
+		EC26EEF0E325B29634CD31C9 /* NotebookCanvasView.swift in sources */ = {isa = PBXBuildFile; fileRef = F6428E0A4739316A5BF54BF2 /* NotebookCanvasView.swift */; };
+		B508930B8A1FB8EEC445F9CD /* WhiteboardView.swift in sources */ = {isa = PBXBuildFile; fileRef = E5639F36CFFB24A68B00C03A /* WhiteboardView.swift */; };
+		DFB9302C411BCF1CC3F2C72A /* PDFReaderView.swift in sources */ = {isa = PBXBuildFile; fileRef = 9B8A6251D3734CB97E418F54 /* PDFReaderView.swift */; };
+		9702E25EEEE6449DBBD15080 /* TypedDocEditorView.swift in sources */ = {isa = PBXBuildFile; fileRef = E1B8B5DE84A54D282A88B591 /* TypedDocEditorView.swift */; };
+		E0E70457E63B412B9E6B650C /* SearchAndStudyViews.swift in sources */ = {isa = PBXBuildFile; fileRef = 1B1BF0CB6D48E48565D52D72 /* SearchAndStudyViews.swift */; };
+		D205DBCA39A5ED3011A2C05B /* AssistantAndVaultViews.swift in sources */ = {isa = PBXBuildFile; fileRef = B153E4771C95FE5F257F2751 /* AssistantAndVaultViews.swift */; };
+		BC554F65189BD1B1534547FF /* SettingsAndHistoryViews.swift in sources */ = {isa = PBXBuildFile; fileRef = 375DF4775C4B61A1C5EF01FC /* SettingsAndHistoryViews.swift */; };
+		62D1E7A10997F39F705C5640 /* NotefoldIntents.swift in sources */ = {isa = PBXBuildFile; fileRef = 2440B9F8577CCC2F8DF5E10C /* NotefoldIntents.swift */; };
+		A8687738B29D7A7333905725 /* NotefoldWidgetBundle.swift in sources */ = {isa = PBXBuildFile; fileRef = 300FFCF21E58F297A7A1E2E0 /* NotefoldWidgetBundle.swift */; };
+		F1D8FADAE25C061BF676B742 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 306E6706A75DA5ACD051ACC2 /* Assets.xcassets */; };
+		E3BA225BB095DAEBA3A1A66A /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = D3F203CB588472553C56760E /* PrivacyInfo.xcprivacy */; };
+		16A84384342FF1A80BB7E510 /* NotefoldCore in Frameworks */ = {isa = PBXBuildFile; productRef = 48868B1466A1B75D4730331C /* NotefoldCore */; };
+		4790D1EA21250353B865E9B2 /* SecurityKit in Frameworks */ = {isa = PBXBuildFile; productRef = 1EDC1FAF1B103128EB69D297 /* SecurityKit */; };
+		B36F4C12F866EBF08B2C380E /* InkEngine in Frameworks */ = {isa = PBXBuildFile; productRef = F85886C38CC63E9B28810433 /* InkEngine */; };
+		A789CC77B68453A79759A13D /* DocumentStore in Frameworks */ = {isa = PBXBuildFile; productRef = 66159A20306EE970309BC692 /* DocumentStore */; };
+		15BCB84B807BDC0FF279C908 /* PDFEngine in Frameworks */ = {isa = PBXBuildFile; productRef = 96DA301C9B2F7BD6CF15F7F7 /* PDFEngine */; };
+		76D4CB18597F83FB05E8B5B3 /* TypedDocEngine in Frameworks */ = {isa = PBXBuildFile; productRef = 42AB913B575E92861C5677C9 /* TypedDocEngine */; };
+		AFFFDD7B24C76F357AFD0575 /* StudyTools in Frameworks */ = {isa = PBXBuildFile; productRef = 1094C4D57BF13823423F8088 /* StudyTools */; };
+		89F29DF9F039990BF1064DBD /* AIAgentCore in Frameworks */ = {isa = PBXBuildFile; productRef = 7CAA79ADA6377582F7615845 /* AIAgentCore */; };
+		84D2D17069C617968E73D313 /* SyncEngine in Frameworks */ = {isa = PBXBuildFile; productRef = E6D594B528777796B3BC0113 /* SyncEngine */; };
+		95D1D38F75D5F3ED72A94C8A /* NotefoldWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 2E485287BC4B85D804B54725 /* NotefoldWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		42F4A8BDC7082866F7DFD070 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = C45B6BCF67226844060E4979 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = AE5C78F40620991771B5C66F;
+			remoteInfo = NotefoldWidgets;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		587E1958CB073B25AA90AEE5 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				95D1D38F75D5F3ED72A94C8A /* NotefoldWidgets.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		7585B9667A973066777AE951 /* NotefoldApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/NotefoldApp.swift"; sourceTree = "<group>"; };
+		9BD55164A8E4BCFE97D4AC6D /* NotefoldTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DesignSystem/NotefoldTheme.swift"; sourceTree = "<group>"; };
+		78E656B38B9F96DA53029808 /* NotefoldAppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Features/Root/NotefoldAppState.swift"; sourceTree = "<group>"; };
+		6CB6E651D6B774164B290966 /* NotefoldRootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Features/Root/NotefoldRootView.swift"; sourceTree = "<group>"; };
+		D6B1B66ED35F89DF173BBC24 /* OnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Features/Onboarding/OnboardingView.swift"; sourceTree = "<group>"; };
+		93E4512738221284B3E36662 /* LibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Features/Library/LibraryView.swift"; sourceTree = "<group>"; };
+		F6428E0A4739316A5BF54BF2 /* NotebookCanvasView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Features/Notebook/NotebookCanvasView.swift"; sourceTree = "<group>"; };
+		E5639F36CFFB24A68B00C03A /* WhiteboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Features/Whiteboard/WhiteboardView.swift"; sourceTree = "<group>"; };
+		9B8A6251D3734CB97E418F54 /* PDFReaderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Features/PDFReader/PDFReaderView.swift"; sourceTree = "<group>"; };
+		E1B8B5DE84A54D282A88B591 /* TypedDocEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Features/TypedDocs/TypedDocEditorView.swift"; sourceTree = "<group>"; };
+		1B1BF0CB6D48E48565D52D72 /* SearchAndStudyViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Features/Search/SearchAndStudyViews.swift"; sourceTree = "<group>"; };
+		B153E4771C95FE5F257F2751 /* AssistantAndVaultViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Features/Assistant/AssistantAndVaultViews.swift"; sourceTree = "<group>"; };
+		375DF4775C4B61A1C5EF01FC /* SettingsAndHistoryViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Features/Settings/SettingsAndHistoryViews.swift"; sourceTree = "<group>"; };
+		2440B9F8577CCC2F8DF5E10C /* NotefoldIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Extensions/AppIntents/NotefoldIntents.swift"; sourceTree = "<group>"; };
+		300FFCF21E58F297A7A1E2E0 /* NotefoldWidgetBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Extensions/NotefoldWidgets/NotefoldWidgetBundle.swift"; sourceTree = "<group>"; };
+		306E6706A75DA5ACD051ACC2 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Resources/Assets.xcassets"; sourceTree = "<group>"; };
+		D3F203CB588472553C56760E /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Resources/PrivacyInfo.xcprivacy"; sourceTree = "<group>"; };
+		498FEB9808403E5206224316 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Resources/Info.plist"; sourceTree = "<group>"; };
+		C722296AABDFCB57C0EA1D52 /* Notefold.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "Resources/Notefold.entitlements"; sourceTree = "<group>"; };
+		CA70C944407981436E5D8F40 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Extensions/NotefoldWidgets/Info.plist"; sourceTree = "<group>"; };
+		6EC67E41BE8F663D2DEA955F /* sbom.cdx.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "sbom.cdx.json"; sourceTree = "<group>"; };
+		DBF2FC62686FA97E174353D9 /* Notefold.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Notefold.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		2E485287BC4B85D804B54725 /* NotefoldWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = NotefoldWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		7FA24BD29CE977694F03DF8E /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				16A84384342FF1A80BB7E510 /* NotefoldCore in Frameworks */,
+				4790D1EA21250353B865E9B2 /* SecurityKit in Frameworks */,
+				B36F4C12F866EBF08B2C380E /* InkEngine in Frameworks */,
+				A789CC77B68453A79759A13D /* DocumentStore in Frameworks */,
+				15BCB84B807BDC0FF279C908 /* PDFEngine in Frameworks */,
+				76D4CB18597F83FB05E8B5B3 /* TypedDocEngine in Frameworks */,
+				AFFFDD7B24C76F357AFD0575 /* StudyTools in Frameworks */,
+				89F29DF9F039990BF1064DBD /* AIAgentCore in Frameworks */,
+				84D2D17069C617968E73D313 /* SyncEngine in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		039CD8BC7FA66C62E46EC482 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		3C2F5B7382044FAB2BB0C010 = {
+			isa = PBXGroup;
+			children = (
+				7585B9667A973066777AE951 /* NotefoldApp.swift */,
+				9BD55164A8E4BCFE97D4AC6D /* NotefoldTheme.swift */,
+				78E656B38B9F96DA53029808 /* NotefoldAppState.swift */,
+				6CB6E651D6B774164B290966 /* NotefoldRootView.swift */,
+				D6B1B66ED35F89DF173BBC24 /* OnboardingView.swift */,
+				93E4512738221284B3E36662 /* LibraryView.swift */,
+				F6428E0A4739316A5BF54BF2 /* NotebookCanvasView.swift */,
+				E5639F36CFFB24A68B00C03A /* WhiteboardView.swift */,
+				9B8A6251D3734CB97E418F54 /* PDFReaderView.swift */,
+				E1B8B5DE84A54D282A88B591 /* TypedDocEditorView.swift */,
+				1B1BF0CB6D48E48565D52D72 /* SearchAndStudyViews.swift */,
+				B153E4771C95FE5F257F2751 /* AssistantAndVaultViews.swift */,
+				375DF4775C4B61A1C5EF01FC /* SettingsAndHistoryViews.swift */,
+				2440B9F8577CCC2F8DF5E10C /* NotefoldIntents.swift */,
+				300FFCF21E58F297A7A1E2E0 /* NotefoldWidgetBundle.swift */,
+				306E6706A75DA5ACD051ACC2 /* Assets.xcassets */,
+				D3F203CB588472553C56760E /* PrivacyInfo.xcprivacy */,
+				498FEB9808403E5206224316 /* Info.plist */,
+				C722296AABDFCB57C0EA1D52 /* Notefold.entitlements */,
+				CA70C944407981436E5D8F40 /* Info.plist */,
+				6EC67E41BE8F663D2DEA955F /* sbom.cdx.json */,
+				29EDD0D23FD960D29527684D /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		29EDD0D23FD960D29527684D /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				DBF2FC62686FA97E174353D9 /* Notefold.app */,
+				2E485287BC4B85D804B54725 /* NotefoldWidgets.appex */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		D3836D8A3DF67747CC8F857F /* Notefold */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E46583AB6C5E69A267BD2C08 /* Build configuration list for PBXNativeTarget "Notefold" */;
+			buildPhases = (
+				B48821F8A17CA342B66EE83A /* Sources */,
+				7FA24BD29CE977694F03DF8E /* Frameworks */,
+				9CE7C992CC902B0413FEB8D8 /* Resources */,
+				587E1958CB073B25AA90AEE5 /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				2314B931269874540CA169A9 /* PBXTargetDependency */,
+			);
+			name = Notefold;
+			packageProductDependencies = (
+				48868B1466A1B75D4730331C /* NotefoldCore */,
+				1EDC1FAF1B103128EB69D297 /* SecurityKit */,
+				F85886C38CC63E9B28810433 /* InkEngine */,
+				66159A20306EE970309BC692 /* DocumentStore */,
+				96DA301C9B2F7BD6CF15F7F7 /* PDFEngine */,
+				42AB913B575E92861C5677C9 /* TypedDocEngine */,
+				1094C4D57BF13823423F8088 /* StudyTools */,
+				7CAA79ADA6377582F7615845 /* AIAgentCore */,
+				E6D594B528777796B3BC0113 /* SyncEngine */,
+			);
+			productName = Notefold;
+			productReference = DBF2FC62686FA97E174353D9 /* Notefold.app */;
+			productType = "com.apple.product-type.application";
+		};
+		AE5C78F40620991771B5C66F /* NotefoldWidgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 4AAC4608D810F4001092BBF6 /* Build configuration list for PBXNativeTarget "NotefoldWidgets" */;
+			buildPhases = (
+				53ED3C6BD06375982FE55F30 /* Sources */,
+				039CD8BC7FA66C62E46EC482 /* Frameworks */,
+				12E918B945347B803D3C0ECD /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = NotefoldWidgets;
+			productName = NotefoldWidgets;
+			productReference = 2E485287BC4B85D804B54725 /* NotefoldWidgets.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		C45B6BCF67226844060E4979 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2630;
+				LastUpgradeCheck = 2630;
+			};
+			buildConfigurationList = A3A738F8E69F07763CCB387E /* Build configuration list for PBXProject "Notefold" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 3C2F5B7382044FAB2BB0C010;
+			packageReferences = (
+				55DF9B2DE701ADD9969640CF /* XCLocalSwiftPackageReference "." */,
+			);
+			productRefGroup = 29EDD0D23FD960D29527684D /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				D3836D8A3DF67747CC8F857F /* Notefold */,
+				AE5C78F40620991771B5C66F /* NotefoldWidgets */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		9CE7C992CC902B0413FEB8D8 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F1D8FADAE25C061BF676B742 /* Assets.xcassets in Resources */,
+				E3BA225BB095DAEBA3A1A66A /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		12E918B945347B803D3C0ECD /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		B48821F8A17CA342B66EE83A /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F9830CFDD40FBFE76807A84D /* NotefoldApp.swift in sources */,
+				08A0E195E02429CCBC58DC18 /* NotefoldTheme.swift in sources */,
+				B536A91800F2AF3397A4991D /* NotefoldAppState.swift in sources */,
+				5E2CE2936255E179AC16D681 /* NotefoldRootView.swift in sources */,
+				274239276D4FB3DB15FC5341 /* OnboardingView.swift in sources */,
+				D5B3B45BDD1F9101010B8E0C /* LibraryView.swift in sources */,
+				EC26EEF0E325B29634CD31C9 /* NotebookCanvasView.swift in sources */,
+				B508930B8A1FB8EEC445F9CD /* WhiteboardView.swift in sources */,
+				DFB9302C411BCF1CC3F2C72A /* PDFReaderView.swift in sources */,
+				9702E25EEEE6449DBBD15080 /* TypedDocEditorView.swift in sources */,
+				E0E70457E63B412B9E6B650C /* SearchAndStudyViews.swift in sources */,
+				D205DBCA39A5ED3011A2C05B /* AssistantAndVaultViews.swift in sources */,
+				BC554F65189BD1B1534547FF /* SettingsAndHistoryViews.swift in sources */,
+				62D1E7A10997F39F705C5640 /* NotefoldIntents.swift in sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		53ED3C6BD06375982FE55F30 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A8687738B29D7A7333905725 /* NotefoldWidgetBundle.swift in sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		2314B931269874540CA169A9 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = AE5C78F40620991771B5C66F /* NotefoldWidgets */;
+			targetProxy = 42F4A8BDC7082866F7DFD070 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		562E24CD60CA285475C0AE6F /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = NO;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 2;
+			};
+			name = Debug;
+		};
+		1416177497F8AD037C1C3807 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf-with-dsym;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				ONLY_ACTIVE_ARCH = NO;
+				SDKROOT = iphoneos;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 2;
+			};
+			name = Release;
+		};
+		EFBFDAECA22BEB04EC1705E5 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = brandRoyalAzure;
+				CODE_SIGN_ENTITLEMENTS = Resources/Notefold.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Resources/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.notefold.app;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 2;
+			};
+			name = Debug;
+		};
+		167ED66537D72019CE0F08B3 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = brandRoyalAzure;
+				CODE_SIGN_ENTITLEMENTS = Resources/Notefold.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Resources/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.notefold.app;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 2;
+			};
+			name = Release;
+		};
+		14189C75441893F86B6136F8 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Extensions/NotefoldWidgets/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.notefold.app.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 2;
+			};
+			name = Debug;
+		};
+		08124FC4E20F942279E71340 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Extensions/NotefoldWidgets/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.notefold.app.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 2;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		A3A738F8E69F07763CCB387E /* Build configuration list for PBXProject "Notefold" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				562E24CD60CA285475C0AE6F /* Debug */,
+				1416177497F8AD037C1C3807 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		E46583AB6C5E69A267BD2C08 /* Build configuration list for PBXNativeTarget "Notefold" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				EFBFDAECA22BEB04EC1705E5 /* Debug */,
+				167ED66537D72019CE0F08B3 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		4AAC4608D810F4001092BBF6 /* Build configuration list for PBXNativeTarget "NotefoldWidgets" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				14189C75441893F86B6136F8 /* Debug */,
+				08124FC4E20F942279E71340 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		55DF9B2DE701ADD9969640CF /* XCLocalSwiftPackageReference "." */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = .;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		48868B1466A1B75D4730331C /* NotefoldCore */ = {isa = XCSwiftPackageProductDependency; package = 55DF9B2DE701ADD9969640CF /* XCLocalSwiftPackageReference "." */; productName = NotefoldCore; };
+		1EDC1FAF1B103128EB69D297 /* SecurityKit */ = {isa = XCSwiftPackageProductDependency; package = 55DF9B2DE701ADD9969640CF /* XCLocalSwiftPackageReference "." */; productName = SecurityKit; };
+		F85886C38CC63E9B28810433 /* InkEngine */ = {isa = XCSwiftPackageProductDependency; package = 55DF9B2DE701ADD9969640CF /* XCLocalSwiftPackageReference "." */; productName = InkEngine; };
+		66159A20306EE970309BC692 /* DocumentStore */ = {isa = XCSwiftPackageProductDependency; package = 55DF9B2DE701ADD9969640CF /* XCLocalSwiftPackageReference "." */; productName = DocumentStore; };
+		96DA301C9B2F7BD6CF15F7F7 /* PDFEngine */ = {isa = XCSwiftPackageProductDependency; package = 55DF9B2DE701ADD9969640CF /* XCLocalSwiftPackageReference "." */; productName = PDFEngine; };
+		42AB913B575E92861C5677C9 /* TypedDocEngine */ = {isa = XCSwiftPackageProductDependency; package = 55DF9B2DE701ADD9969640CF /* XCLocalSwiftPackageReference "." */; productName = TypedDocEngine; };
+		1094C4D57BF13823423F8088 /* StudyTools */ = {isa = XCSwiftPackageProductDependency; package = 55DF9B2DE701ADD9969640CF /* XCLocalSwiftPackageReference "." */; productName = StudyTools; };
+		7CAA79ADA6377582F7615845 /* AIAgentCore */ = {isa = XCSwiftPackageProductDependency; package = 55DF9B2DE701ADD9969640CF /* XCLocalSwiftPackageReference "." */; productName = AIAgentCore; };
+		E6D594B528777796B3BC0113 /* SyncEngine */ = {isa = XCSwiftPackageProductDependency; package = 55DF9B2DE701ADD9969640CF /* XCLocalSwiftPackageReference "." */; productName = SyncEngine; };
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = C45B6BCF67226844060E4979 /* Project object */;
+}
