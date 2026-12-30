@@ -11,9 +11,9 @@ import sys
 import uuid
 from pathlib import Path
 
-ROOT = Path("/Users/sourov/Desktop/NoteFold")
-TOKENS = ROOT / "design_system" / "notefold_tokens_v3.json"
-SBOM_OUT = ROOT / "Notefold" / "sbom.cdx.json"
+ROOT = Path(__file__).resolve().parent.parent
+TOKENS = ROOT / "docs" / "design_system" / "notefold_tokens_v3.json"
+SBOM_OUT = ROOT / "sbom.cdx.json"
 
 
 def rel_luminance(hex_color: str) -> float:

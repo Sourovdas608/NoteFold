@@ -15,10 +15,10 @@ import struct
 import zlib
 from pathlib import Path
 
-ROOT = Path("/Users/sourov/Desktop/NoteFold")
-TOKENS_PATH = ROOT / "design_system" / "notefold_tokens_v3.json"
-ICONS_SRC = ROOT / "design_system" / "icons"
-ASSETS_DIR = ROOT / "Notefold" / "Resources" / "Assets.xcassets"
+ROOT = Path(__file__).resolve().parent.parent
+TOKENS_PATH = ROOT / "docs" / "design_system" / "notefold_tokens_v3.json"
+ICONS_SRC = ROOT / "docs" / "design_system" / "icons"
+ASSETS_DIR = ROOT / "Resources" / "Assets.xcassets"
 
 
 def hex_to_rgba(hex_color: str) -> tuple[float, float, float, float]:

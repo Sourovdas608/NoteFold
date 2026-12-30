@@ -8,7 +8,7 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 
-PROJECT_ROOT = Path("/Users/sourov/Desktop/NoteFold/Notefold")
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
 PBXPROJ = PROJECT_ROOT / "Notefold.xcodeproj" / "project.pbxproj"
 
 APP_SWIFT_FILES = [

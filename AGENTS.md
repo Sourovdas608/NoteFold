@@ -2,7 +2,7 @@
 
 Project: Notefold (iPadOS). Swift 6, SwiftUI + UIKit, PencilKit (P0–P2) / Metal 3 (P3), PDFKit, SQLite3 FTS5 + vector index (SQLCipher 4-ready encryption adapter).
 
-- Read `../MASTER_NOTE_TAKING_APP_INSTRUCTIONS_v3.md` before changing code.
+- Read `docs/MASTER_NOTE_TAKING_APP_INSTRUCTIONS_v3.md` before changing code.
 - Work on one scoped milestone/feature at a time; state the plan first.
 - Enforce Swift Package boundaries: `NotefoldCore`, `SecurityKit`, `InkEngine`, `DocumentStore`, `PDFEngine`, `TypedDocEngine`, `StudyTools`, `AIAgentCore`, `SyncEngine`.
 - Views never own file persistence, sync queues, cryptography, or AI provider routing.

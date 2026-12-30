@@ -23,14 +23,13 @@ project.xcworkspace/xcuserdata/
 *.xcworkspace/xcshareddata/swiftpm/configuration/
 
 # Keep shared schemes & project.pbxproj tracked so anyone can clone & build
-!Notefold/Notefold.xcodeproj/project.pbxproj
-!Notefold/Notefold.xcodeproj/xcshareddata/xcschemes/*.xcscheme
+!Notefold.xcodeproj/project.pbxproj
+!Notefold.xcodeproj/xcshareddata/xcschemes/*.xcscheme
 
 # Swift Package Manager build artifacts
 .build/
+.swiftpm/
 .swiftpm/xcode/package.xcworkspace/xcuserdata/
-Notefold/.build/
-Notefold/.swiftpm/
 
 # Python caches & temporary outputs
 __pycache__/
