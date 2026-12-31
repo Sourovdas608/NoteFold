@@ -47,17 +47,18 @@ public struct UndoRedoStack<State: Sendable & Equatable>: Sendable {
 
 public enum NotefoldSeedData {
     public static func sampleWorkspace() -> (folders: [Folder], documents: [NotefoldDocument], pages: [UUID: [Page]], stickies: [UUID: [StickyNoteItem]], tapes: [UUID: [TapeStripItem]]) {
-        let neuro = Folder(name: "Neurobiology", hue: .indigo, icon: .brain, sortIndex: 0)
-        let neuroSub = Folder(parentID: neuro.id, name: "Lecture Notes", hue: .indigo, icon: .book, sortIndex: 0)
-        let neuroLab = Folder(parentID: neuroSub.id, name: "Synapse Labs", hue: .indigo, icon: .flask, sortIndex: 0)
-        let robotics = Folder(name: "Robotics Lab", hue: .teal, icon: .cpu, sortIndex: 1)
-        let examPrep = Folder(name: "Exam Prep", hue: .amber, icon: .graduationcap, sortIndex: 2)
-        let planner = Folder(name: "2026 Planner", hue: .coral, icon: .calendar, sortIndex: 3)
-        let math = Folder(name: "STEM & Math", hue: .violet, icon: .function, sortIndex: 4)
-        let archive = Folder(name: "Past Semesters", hue: .slate, icon: .briefcase, sortIndex: 5)
+        let neuro = Folder(id: seedUUID(101), name: "Neurobiology", hue: .indigo, icon: .brain, sortIndex: 0)
+        let neuroSub = Folder(id: seedUUID(102), parentID: neuro.id, name: "Lecture Notes", hue: .indigo, icon: .book, sortIndex: 0)
+        let neuroLab = Folder(id: seedUUID(103), parentID: neuroSub.id, name: "Synapse Labs", hue: .indigo, icon: .flask, sortIndex: 0)
+        let robotics = Folder(id: seedUUID(104), name: "Robotics Lab", hue: .teal, icon: .cpu, sortIndex: 1)
+        let examPrep = Folder(id: seedUUID(105), name: "Exam Prep", hue: .amber, icon: .graduationcap, sortIndex: 2)
+        let planner = Folder(id: seedUUID(106), name: "2026 Planner", hue: .coral, icon: .calendar, sortIndex: 3)
+        let math = Folder(id: seedUUID(107), name: "STEM & Math", hue: .violet, icon: .function, sortIndex: 4)
+        let archive = Folder(id: seedUUID(108), name: "Past Semesters", hue: .slate, icon: .briefcase, sortIndex: 5)
 
         let now = Date()
         let neuroDoc = NotefoldDocument(
+            id: seedUUID(201),
             folderID: neuro.id,
             type: .notebook,
             title: "Lecture 12: Synaptic Plasticity",
@@ -73,13 +74,14 @@ public enum NotefoldSeedData {
             modifiedAt: now.addingTimeInterval(-120)
         )
         let pdfDoc = NotefoldDocument(
+            id: seedUUID(202),
             folderID: math.id,
             type: .pdf,
             title: "Quantum Mechanics Ch. 4",
             subtitle: "128 pages • Annotated",
             isFavorite: true,
             tags: ["quantum", "physics", "pdf"],
-            pageCount: 12,
+            pageCount: 4,
             defaultTemplate: .blank,
             coverHue: .teal,
             syncState: .synced,
@@ -88,6 +90,7 @@ public enum NotefoldSeedData {
             modifiedAt: now.addingTimeInterval(-3600)
         )
         let boardDoc = NotefoldDocument(
+            id: seedUUID(203),
             folderID: robotics.id,
             type: .whiteboard,
             title: "PID Control Architecture",
@@ -103,6 +106,7 @@ public enum NotefoldSeedData {
             modifiedAt: now.addingTimeInterval(-7200)
         )
         let typedDoc = NotefoldDocument(
+            id: seedUUID(204),
             folderID: robotics.id,
             type: .typedDoc,
             title: "Spherical Kinematics Lab Report",
@@ -116,6 +120,7 @@ public enum NotefoldSeedData {
             modifiedAt: now.addingTimeInterval(-10800)
         )
         let quickNote = NotefoldDocument(
+            id: seedUUID(205),
             folderID: nil,
             type: .quickNote,
             title: "Quick Derivation — Euler Angle",
@@ -128,10 +133,11 @@ public enum NotefoldSeedData {
             modifiedAt: now.addingTimeInterval(-1800)
         )
         let examDoc = NotefoldDocument(
+            id: seedUUID(206),
             folderID: examPrep.id,
             type: .notebook,
             title: "Midterm High-Yield Review",
-            subtitle: "Cornel Notes • 4 pages",
+            subtitle: "Cornell Notes • 4 pages",
             isFavorite: false,
             tags: ["midterm", "review"],
             pageCount: 4,
@@ -142,6 +148,7 @@ public enum NotefoldSeedData {
             modifiedAt: now.addingTimeInterval(-28800)
         )
         let plannerDoc = NotefoldDocument(
+            id: seedUUID(207),
             folderID: planner.id,
             type: .notebook,
             title: "Q1 2027 Weekly Planner",
@@ -154,6 +161,7 @@ public enum NotefoldSeedData {
             modifiedAt: now.addingTimeInterval(-86400)
         )
         let archivedDoc = NotefoldDocument(
+            id: seedUUID(208),
             folderID: archive.id,
             type: .notebook,
             title: "PHYS 101 Final Archive",
@@ -167,6 +175,7 @@ public enum NotefoldSeedData {
             modifiedAt: now.addingTimeInterval(-86400 * 14)
         )
         let vaultDoc = NotefoldDocument(
+            id: seedUUID(209),
             folderID: nil,
             type: .typedDoc,
             title: "Private Research Hypotheses",
@@ -183,48 +192,48 @@ public enum NotefoldSeedData {
 
         var pages: [UUID: [Page]] = [:]
         pages[neuroDoc.id] = [
-            Page(documentID: neuroDoc.id, order: 0, template: .dotted, sectionTitle: "NMDA Receptors", isBookmarked: true,
+            Page(id: seedUUID(301), documentID: neuroDoc.id, order: 0, template: .dotted, sectionTitle: "NMDA Receptors", isBookmarked: true,
                  plainTextExtract: "Long-term potentiation (LTP) requires postsynaptic depolarization to expel the Mg2+ block from NMDA glutamate receptors, allowing Ca2+ influx."),
-            Page(documentID: neuroDoc.id, order: 1, template: .dotted, sectionTitle: "CaMKII Cascade",
+            Page(id: seedUUID(302), documentID: neuroDoc.id, order: 1, template: .dotted, sectionTitle: "CaMKII Cascade",
                  plainTextExtract: "Ca2+ binds calmodulin, activating CaMKII which phosphorylates AMPA receptors and drives vesicle insertion into the postsynaptic density."),
-            Page(documentID: neuroDoc.id, order: 2, template: .cornell, sectionTitle: "Hebbian Rule",
+            Page(id: seedUUID(303), documentID: neuroDoc.id, order: 2, template: .cornell, sectionTitle: "Hebbian Rule",
                  plainTextExtract: "Neurons that fire together, wire together. Spike-timing-dependent plasticity (STDP) depends on millisecond ordering between pre- and postsynaptic action potentials."),
-            Page(documentID: neuroDoc.id, order: 3, template: .dotted, sectionTitle: "Late-Phase LTP",
+            Page(id: seedUUID(304), documentID: neuroDoc.id, order: 3, template: .dotted, sectionTitle: "Late-Phase LTP",
                  plainTextExtract: "Late-phase LTP (L-LTP) requires CREB transcription and de novo protein synthesis lasting hours to days."),
         ]
-        pages[pdfDoc.id] = (0..<6).map { i in
-            Page(documentID: pdfDoc.id, order: i, template: .blank, sectionTitle: "Section 4.\(i + 1)",
-                 isBookmarked: i == 0 || i == 3,
+        pages[pdfDoc.id] = (0..<4).map { i in
+            Page(id: seedUUID(400 + i), documentID: pdfDoc.id, order: i, template: .blank, sectionTitle: "Section 4.\(i + 1)",
+                 isBookmarked: i == 0 || i == 1,
                  plainTextExtract: i == 0
                  ? "Time-independent Schrodinger equation H psi = E psi. Eigenstates of a Hermitian operator form a complete orthonormal basis."
                  : "Quantum harmonic oscillator energy levels E_n = (n + 1/2) hbar omega with zero-point energy E_0 = (1/2) hbar omega.")
         }
         pages[boardDoc.id] = [
-            Page(documentID: boardDoc.id, order: 0, size: .whiteboardTile, template: .grid,
+            Page(id: seedUUID(501), documentID: boardDoc.id, order: 0, size: .whiteboardTile, template: .grid,
                  plainTextExtract: "PID controller: u(t) = Kp e(t) + Ki integral e(tau) dtau + Kd de/dt. Anti-windup clamping prevents actuator saturation.")
         ]
         pages[typedDoc.id] = [
-            Page(documentID: typedDoc.id, order: 0, template: .labNote,
+            Page(id: seedUUID(502), documentID: typedDoc.id, order: 0, template: .labNote,
                  plainTextExtract: "Spherical kinematics laboratory report with inertia tensor calculation I = (2/5) m r^2 and unit-aware torque verification.")
         ]
         pages[quickNote.id] = [
-            Page(documentID: quickNote.id, order: 0, template: .dotted,
+            Page(id: seedUUID(503), documentID: quickNote.id, order: 0, template: .dotted,
                  plainTextExtract: "Euler angle gimbal lock occurs when pitch equals +/- 90 degrees; prefer unit quaternions q = w + xi + yj + zk.")
         ]
         pages[examDoc.id] = [
-            Page(documentID: examDoc.id, order: 0, template: .cornell,
+            Page(id: seedUUID(504), documentID: examDoc.id, order: 0, template: .cornell,
                  plainTextExtract: "High-yield definitions: NMDA Mg2+ block, AMPA trafficking, early vs late LTP protein synthesis requirement.")
         ]
         pages[plannerDoc.id] = [
-            Page(documentID: plannerDoc.id, order: 0, template: .planner,
+            Page(id: seedUUID(505), documentID: plannerDoc.id, order: 0, template: .planner,
                  plainTextExtract: "Week 1 priorities: complete BIOL 302 flashcard deck, verify PID step response, submit kinematics lab.")
         ]
         pages[archivedDoc.id] = [
-            Page(documentID: archivedDoc.id, order: 0, template: .engineeringGraph,
+            Page(id: seedUUID(506), documentID: archivedDoc.id, order: 0, template: .engineeringGraph,
                  plainTextExtract: "PHYS 101 archived kinematics and conservation of momentum summary.")
         ]
         pages[vaultDoc.id] = [
-            Page(documentID: vaultDoc.id, order: 0, template: .ruled,
+            Page(id: seedUUID(507), documentID: vaultDoc.id, order: 0, template: .ruled,
                  plainTextExtract: "SECRET_VAULT_CANARY_TOKEN_9F82 never index or send to AI or Spotlight.")
         ]
 
@@ -268,6 +277,7 @@ public enum NotefoldSeedData {
         guard let target = documents.first(where: { !$0.isLockedVault && $0.type == .notebook }) else { return [] }
         return [
             ConflictBranchRecord(
+                id: seedUUID(901),
                 documentID: target.id,
                 documentTitle: target.title,
                 pageIndex: 0,
@@ -280,5 +290,10 @@ public enum NotefoldSeedData {
                 reason: "Concurrent offline edits overlapped on the same callout block."
             )
         ]
+    }
+
+    public static func seedUUID(_ suffix: Int) -> UUID {
+        let hex = String(format: "%012x", max(0, suffix))
+        return UUID(uuidString: "00000000-0000-4000-8000-\(hex)") ?? UUID()
     }
 }

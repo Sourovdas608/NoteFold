@@ -329,6 +329,13 @@ def generate_colorsets() -> None:
         "statusWarning": (c["status"]["warning"]["light"]["$value"], c["status"]["warning"]["dark"]["$value"]),
         "statusDanger": (c["status"]["danger"]["light"]["$value"], c["status"]["danger"]["dark"]["$value"]),
         "statusDangerOnCallout": ("#B91C1C", c["status"]["danger"]["dark"]["$value"]),
+        "inkOnLightPastel": ("#1C1917", "#1C1917"),
+        "inkInvertedBlue": ("#2563EB", "#93C5FD"),
+        "stickyYellow": ("#FEF08A", "#FEF08A"),
+        "stickyRose": ("#FCE7F3", "#FCE7F3"),
+        "nodeBlue": ("#DBEAFE", "#DBEAFE"),
+        "nodeTeal": ("#CCFBF1", "#CCFBF1"),
+        "amberAccent": ("#B45309", "#FBBF24"),
     }
 
     for folder_name, vals in c["folder"].items():

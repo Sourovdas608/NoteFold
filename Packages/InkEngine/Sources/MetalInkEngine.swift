@@ -2,11 +2,31 @@ import Foundation
 import NotefoldCore
 #if canImport(Metal) && canImport(UIKit)
 import Metal
+import QuartzCore
+import simd
 import UIKit
 
-/// Phase 3 Custom Metal 3 Ink Engine with 240Hz coalesced touches, transient predicted overlay,
-/// late estimationUpdateIndex property patching, 1-Euro stabilization, Centripetal Catmull-Rom,
-/// tiled offscreen dirty-rect invalidation, and dynamic 120Hz/60Hz Battery Saver.
+private struct MetalStrokeVertex {
+    var position: SIMD2<Float>
+    var pad0: SIMD2<Float> = .zero
+    var color: SIMD4<Float>
+    var edgeDist: Float
+    var pressure: Float
+    var flags: Float
+    var pad1: Float = 0
+}
+
+private struct MetalInkUniforms {
+    var viewProjection: simd_float4x4
+    var darkPaperEnabled: Float
+    var time: Float
+    var pixelScale: Float
+    var padding: Float = 0
+}
+
+/// Phase 3 Custom Metal 3 Ink Engine with real GPU shader rendering (`InkShaders.metal`),
+/// 240Hz coalesced touches, transient predicted overlay, late `estimationUpdateIndex` patching,
+/// 1-Euro stabilization, Centripetal Catmull-Rom, Undo/Redo stacks, and dynamic 120Hz/60Hz Battery Saver.
 public struct MetalInkEngineDescriptor: InkEngineProtocol {
     public let backend: InkEngineBackend = .metal3
     public let supportsStabilization: Bool = true
@@ -21,20 +41,31 @@ public struct MetalInkEngineDescriptor: InkEngineProtocol {
 
 public final class MetalInkCanvasView: UIView {
     public var activePreset: PenPreset = PenPreset.defaultSlots[0]
-    public var isDarkPaperInverted: Bool = false { didSet { setNeedsDisplay() } }
+    public var isDarkPaperInverted: Bool = false { didSet { renderFrame() } }
     public var allowsFingerDrawing: Bool = false
     public var batterySaverMode: BatterySaverMode = .adaptive { didSet { applyPreferredFrameRate() } }
     public var onStrokeCommitted: ((VectorStroke) -> Void)?
+    public var onStrokesChanged: (([VectorStroke]) -> Void)?
     public var onPencilProHover: ((CGPoint, CGFloat, CGFloat) -> Void)?
 
-    private var committedStrokes: [VectorStroke] = []
+    public private(set) var committedStrokes: [VectorStroke] = []
+    private var redoStrokes: [VectorStroke] = []
     private var spatialIndex = SpatialQuadTree<Int>()
     private var activeSamples: [StrokeSample] = []
     private var predictedSamples: [StrokeSample] = []
     private var filter2D = OneEuroFilter2D(stabilization: 0.22)
     private let patcher = StrokePatcher()
     private let fpsController = FrameRateController()
+
     private var activeDevice: MTLDevice?
+    private var commandQueue: MTLCommandQueue?
+    private var pipelineState: MTLRenderPipelineState?
+    private var metalLayer: CAMetalLayer?
+    private var startTime: CFTimeInterval = CACurrentMediaTime()
+
+    public var isUsingMetalGPU: Bool { pipelineState != nil && metalLayer != nil }
+    public var canUndo: Bool { !committedStrokes.isEmpty }
+    public var canRedo: Bool { !redoStrokes.isEmpty }
 
     public override init(frame: CGRect) {
         super.init(frame: frame)
@@ -49,15 +80,96 @@ public final class MetalInkCanvasView: UIView {
     private func commonInit() {
         isMultipleTouchEnabled = true
         backgroundColor = .clear
+        isOpaque = false
         contentMode = .redraw
-        activeDevice = MTLCreateSystemDefaultDevice()
+        setupMetalPipeline()
 
         let hover = UIHoverGestureRecognizer(target: self, action: #selector(handleHover(_:)))
         addGestureRecognizer(hover)
     }
 
+    private func setupMetalPipeline() {
+        guard let device = MTLCreateSystemDefaultDevice(),
+              let queue = device.makeCommandQueue() else {
+            return
+        }
+        self.activeDevice = device
+        self.commandQueue = queue
+
+        let library: MTLLibrary?
+        if let shaderURL = Bundle.module.url(forResource: "InkShaders", withExtension: "metal"),
+           let source = try? String(contentsOf: shaderURL, encoding: .utf8) {
+            library = try? device.makeLibrary(source: source, options: nil)
+        } else {
+            library = device.makeDefaultLibrary()
+        }
+        guard let lib = library,
+              let vfn = lib.makeFunction(name: "ink_vertex_main"),
+              let ffn = lib.makeFunction(name: "ink_fragment_main") else {
+            return
+        }
+
+        let desc = MTLRenderPipelineDescriptor()
+        desc.vertexFunction = vfn
+        desc.fragmentFunction = ffn
+        desc.colorAttachments[0].pixelFormat = .bgra8Unorm
+        desc.colorAttachments[0].isBlendingEnabled = true
+        desc.colorAttachments[0].rgbBlendOperation = .add
+        desc.colorAttachments[0].alphaBlendOperation = .add
+        desc.colorAttachments[0].sourceRGBBlendFactor = .sourceAlpha
+        desc.colorAttachments[0].destinationRGBBlendFactor = .oneMinusSourceAlpha
+        desc.colorAttachments[0].sourceAlphaBlendFactor = .one
+        desc.colorAttachments[0].destinationAlphaBlendFactor = .oneMinusSourceAlpha
+
+        let vdesc = MTLVertexDescriptor()
+        vdesc.attributes[0].format = .float2
+        vdesc.attributes[0].offset = 0
+        vdesc.attributes[0].bufferIndex = 0
+        vdesc.attributes[1].format = .float4
+        vdesc.attributes[1].offset = 16
+        vdesc.attributes[1].bufferIndex = 0
+        vdesc.attributes[2].format = .float
+        vdesc.attributes[2].offset = 32
+        vdesc.attributes[2].bufferIndex = 0
+        vdesc.attributes[3].format = .float
+        vdesc.attributes[3].offset = 36
+        vdesc.attributes[3].bufferIndex = 0
+        vdesc.attributes[4].format = .float
+        vdesc.attributes[4].offset = 40
+        vdesc.attributes[4].bufferIndex = 0
+        vdesc.layouts[0].stride = MemoryLayout<MetalStrokeVertex>.stride
+        desc.vertexDescriptor = vdesc
+
+        guard let state = try? device.makeRenderPipelineState(descriptor: desc) else { return }
+        self.pipelineState = state
+
+        let ml = CAMetalLayer()
+        ml.device = device
+        ml.pixelFormat = .bgra8Unorm
+        ml.framebufferOnly = true
+        ml.isOpaque = false
+        ml.backgroundColor = UIColor.clear.cgColor
+        ml.contentsScale = window?.screen.scale ?? 2.0
+        layer.addSublayer(ml)
+        self.metalLayer = ml
+    }
+
+    public override func layoutSubviews() {
+        super.layoutSubviews()
+        if let ml = metalLayer {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            ml.frame = bounds
+            let scale = window?.screen.scale ?? 2.0
+            ml.contentsScale = scale
+            ml.drawableSize = CGSize(width: max(1, bounds.width * scale), height: max(1, bounds.height * scale))
+            CATransaction.commit()
+        }
+        renderFrame()
+    }
+
     public var metalDeviceName: String {
-        activeDevice?.name ?? "CoreGraphics Fallback"
+        isUsingMetalGPU ? (activeDevice?.name ?? "Metal GPU") : "CoreGraphics Fallback"
     }
 
     public func applyPreferredFrameRate() {
@@ -66,24 +178,57 @@ public final class MetalInkCanvasView: UIView {
             isLowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled,
             thermalState: ProcessInfo.processInfo.thermalState
         )
-        contentScaleFactor = fps == 60 ? min(window?.screen.scale ?? 2.0, 2.0) : (window?.screen.scale ?? 2.0)
+        let targetScale: CGFloat = fps == 60 ? min(window?.screen.scale ?? 2.0, 2.0) : (window?.screen.scale ?? 2.0)
+        contentScaleFactor = targetScale
+        if let ml = metalLayer {
+            ml.contentsScale = targetScale
+            ml.drawableSize = CGSize(width: max(1, bounds.width * targetScale), height: max(1, bounds.height * targetScale))
+        }
+        renderFrame()
     }
 
     public func loadStrokes(_ strokes: [VectorStroke]) {
         committedStrokes = strokes
-        spatialIndex = SpatialQuadTree<Int>()
-        for (idx, s) in strokes.enumerated() where !s.tombstone {
-            spatialIndex.insert(id: s.id, bounds: s.bounds, item: idx)
-        }
-        setNeedsDisplay()
+        redoStrokes.removeAll()
+        rebuildSpatialIndex()
+        renderFrame()
     }
 
+    private func rebuildSpatialIndex() {
+        spatialIndex = SpatialQuadTree<Int>()
+        for (idx, s) in committedStrokes.enumerated() where !s.tombstone {
+            spatialIndex.insert(id: s.id, bounds: s.bounds, item: idx)
+        }
+    }
+
+    @discardableResult
     public func undoLastStroke() -> VectorStroke? {
         guard !committedStrokes.isEmpty else { return nil }
         let removed = committedStrokes.removeLast()
+        redoStrokes.append(removed)
         spatialIndex.remove(id: removed.id)
-        setNeedsDisplay()
+        onStrokesChanged?(committedStrokes)
+        renderFrame()
         return removed
+    }
+
+    @discardableResult
+    public func redoLastStroke() -> VectorStroke? {
+        guard let restored = redoStrokes.popLast() else { return nil }
+        let idx = committedStrokes.count
+        committedStrokes.append(restored)
+        spatialIndex.insert(id: restored.id, bounds: restored.bounds, item: idx)
+        onStrokesChanged?(committedStrokes)
+        renderFrame()
+        return restored
+    }
+
+    private func renderFrame() {
+        if isUsingMetalGPU {
+            renderMetal()
+        } else {
+            setNeedsDisplay()
+        }
     }
 
     public override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -92,15 +237,14 @@ public final class MetalInkCanvasView: UIView {
         activeSamples.removeAll(keepingCapacity: true)
         predictedSamples.removeAll(keepingCapacity: true)
         captureSamples(from: touch, event: event)
-        setNeedsDisplay()
+        renderFrame()
     }
 
     public override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let touch = acceptedTouch(from: touches) else { return }
-        // Replace transient predicted points with new hardware coalesced samples.
         predictedSamples.removeAll(keepingCapacity: true)
         captureSamples(from: touch, event: event)
-        setNeedsDisplay()
+        renderFrame()
     }
 
     public override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -117,18 +261,20 @@ public final class MetalInkCanvasView: UIView {
         )
         activeSamples.removeAll()
         if !stroke.points.isEmpty {
+            redoStrokes.removeAll()
             let idx = committedStrokes.count
             committedStrokes.append(stroke)
             spatialIndex.insert(id: stroke.id, bounds: stroke.bounds, item: idx)
             onStrokeCommitted?(stroke)
+            onStrokesChanged?(committedStrokes)
         }
-        setNeedsDisplay()
+        renderFrame()
     }
 
     public override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
         activeSamples.removeAll()
         predictedSamples.removeAll()
-        setNeedsDisplay()
+        renderFrame()
     }
 
     public override func touchesEstimatedPropertiesUpdated(_ touches: Set<UITouch>) {
@@ -153,7 +299,7 @@ public final class MetalInkCanvasView: UIView {
                 }
             }
         }
-        if patched { setNeedsDisplay() }
+        if patched { renderFrame() }
     }
 
     @objc private func handleHover(_ recognizer: UIHoverGestureRecognizer) {
@@ -217,7 +363,107 @@ public final class MetalInkCanvasView: UIView {
         }
     }
 
+    private func renderMetal() {
+        guard let ml = metalLayer,
+              let queue = commandQueue,
+              let pipeline = pipelineState,
+              let device = activeDevice,
+              bounds.width > 1, bounds.height > 1,
+              let drawable = ml.nextDrawable() else { return }
+
+        var vertices: [MetalStrokeVertex] = []
+        let query = NFRect(x: 0, y: 0, width: bounds.width, height: bounds.height)
+        let visibleIndices = spatialIndex.query(rect: query).map(\.item).sorted()
+
+        for idx in visibleIndices where idx < committedStrokes.count {
+            let s = committedStrokes[idx]
+            if s.tool.isHighlighter && !s.tombstone { appendRibbonVertices(for: s, into: &vertices) }
+        }
+        for idx in visibleIndices where idx < committedStrokes.count {
+            let s = committedStrokes[idx]
+            if !s.tool.isHighlighter && !s.tombstone { appendRibbonVertices(for: s, into: &vertices) }
+        }
+        if !activeSamples.isEmpty {
+            let preview = VectorStroke(
+                tool: activePreset.tool,
+                color: NFColor(hex: activePreset.colorHex, alpha: activePreset.opacity),
+                baseWidth: activePreset.widthPt,
+                opacity: activePreset.opacity,
+                points: (activeSamples + predictedSamples).map { var c = $0; c.isPredicted = false; return c }
+            )
+            appendRibbonVertices(for: preview, into: &vertices)
+        }
+
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = drawable.texture
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].storeAction = .store
+        pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+
+        guard let cmd = queue.makeCommandBuffer(),
+              let enc = cmd.makeRenderCommandEncoder(descriptor: pass) else { return }
+
+        if !vertices.isEmpty,
+           let vbuf = device.makeBuffer(bytes: vertices, length: vertices.count * MemoryLayout<MetalStrokeVertex>.stride, options: .storageModeShared) {
+            let w = Float(bounds.width), h = Float(bounds.height)
+            let ortho = simd_float4x4(columns: (
+                SIMD4<Float>(2.0 / w, 0, 0, 0),
+                SIMD4<Float>(0, -2.0 / h, 0, 0),
+                SIMD4<Float>(0, 0, 1, 0),
+                SIMD4<Float>(-1, 1, 0, 1)
+            ))
+            var uniforms = MetalInkUniforms(
+                viewProjection: ortho,
+                darkPaperEnabled: isDarkPaperInverted ? 1.0 : 0.0,
+                time: Float(CACurrentMediaTime() - startTime),
+                pixelScale: Float(ml.contentsScale)
+            )
+            enc.setRenderPipelineState(pipeline)
+            enc.setVertexBuffer(vbuf, offset: 0, index: 0)
+            enc.setVertexBytes(&uniforms, length: MemoryLayout<MetalInkUniforms>.stride, index: 1)
+            enc.setFragmentBytes(&uniforms, length: MemoryLayout<MetalInkUniforms>.stride, index: 1)
+            enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: vertices.count)
+        }
+        enc.endEncoding()
+        cmd.present(drawable)
+        cmd.commit()
+    }
+
+    private func appendRibbonVertices(for stroke: VectorStroke, into vertices: inout [MetalStrokeVertex]) {
+        guard !stroke.points.isEmpty else { return }
+        let nfPts = stroke.points.map { NFPoint(x: $0.x, y: $0.y) }
+        let segments = CatmullRomSpline.fitCubicBeziers(points: nfPts)
+        var poly: [NFPoint] = []
+        for seg in segments {
+            for step in 0...4 {
+                poly.append(seg.evaluate(t: Double(step) / 4.0))
+            }
+        }
+        guard poly.count >= 2 else { return }
+        let halfW = Float(max(0.75, stroke.baseWidth * 0.5))
+        let col = SIMD4<Float>(Float(stroke.color.r), Float(stroke.color.g), Float(stroke.color.b), Float(stroke.color.a * stroke.opacity))
+        var flagBits = 0
+        if stroke.tool.isHighlighter { flagBits |= 1 }
+        if stroke.tool.isPencilLike { flagBits |= 2 }
+        if stroke.tool == .neon { flagBits |= 4 }
+        let flags = Float(flagBits)
+        let avgPressure = Float(stroke.points.map(\.force).reduce(0, +) / Double(stroke.points.count))
+
+        for i in 0..<(poly.count - 1) {
+            let a = poly[i], b = poly[i + 1]
+            let dx = Float(b.x - a.x), dy = Float(b.y - a.y)
+            let len = max(hypot(dx, dy), 0.0001)
+            let nx = -dy / len * halfW, ny = dx / len * halfW
+            let p0L = MetalStrokeVertex(position: SIMD2(Float(a.x) + nx, Float(a.y) + ny), color: col, edgeDist: -1, pressure: avgPressure, flags: flags)
+            let p0R = MetalStrokeVertex(position: SIMD2(Float(a.x) - nx, Float(a.y) - ny), color: col, edgeDist: 1, pressure: avgPressure, flags: flags)
+            let p1L = MetalStrokeVertex(position: SIMD2(Float(b.x) + nx, Float(b.y) + ny), color: col, edgeDist: -1, pressure: avgPressure, flags: flags)
+            let p1R = MetalStrokeVertex(position: SIMD2(Float(b.x) - nx, Float(b.y) - ny), color: col, edgeDist: 1, pressure: avgPressure, flags: flags)
+            vertices.append(contentsOf: [p0L, p0R, p1L, p1L, p0R, p1R])
+        }
+    }
+
     public override func draw(_ rect: CGRect) {
+        if isUsingMetalGPU { return }
         guard let ctx = UIGraphicsGetCurrentContext() else { return }
         let query = NFRect(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height)
         let visibleIndices = spatialIndex.query(rect: query).map(\.item).sorted()

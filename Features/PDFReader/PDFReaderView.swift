@@ -13,6 +13,8 @@ public struct PDFReaderView: View {
     @Bindable var state: NotefoldAppState
     @State private var outlineSearch = ""
     @State private var selectedStamp: PDFStampKind = .approved
+    @State private var outlineNodes: [PDFOutlineNode] = []
+    @State private var undoneAnnotations: [PDFAnnotationRecord] = []
 
     public init(doc: NotefoldDocument, state: NotefoldAppState) {
         self.doc = doc
@@ -53,6 +55,17 @@ public struct PDFReaderView: View {
             }
         }
         .background(NFColorToken.surfaceCanvas)
+        .onAppear { reloadOutline() }
+        .onChange(of: state.pdfDataByDoc[doc.id]) { _, _ in reloadOutline() }
+    }
+
+    private func reloadOutline() {
+        guard let data = state.pdfDataByDoc[doc.id],
+              let info = try? PDFService.inspectPDF(data: data) else {
+            outlineNodes = []
+            return
+        }
+        outlineNodes = info.outline
     }
 
     private var pdfTopBar: some View {
@@ -68,6 +81,25 @@ public struct PDFReaderView: View {
                 .foregroundStyle(NFColorToken.textPrimary)
                 .lineLimit(1)
             Spacer()
+            Button {
+                guard var anns = state.pdfAnnotationsByDoc[doc.id], !anns.isEmpty else { return }
+                undoneAnnotations.append(anns.removeLast())
+                state.pdfAnnotationsByDoc[doc.id] = anns
+                state.savePDFAnnotationsAsync(docID: doc.id)
+            } label: {
+                Image(systemName: "arrow.uturn.backward").frame(width: 34, height: 36)
+            }
+            .accessibilityLabel("Undo PDF annotation")
+            Button {
+                guard let restored = undoneAnnotations.popLast() else { return }
+                var anns = state.pdfAnnotationsByDoc[doc.id] ?? []
+                anns.append(restored)
+                state.pdfAnnotationsByDoc[doc.id] = anns
+                state.savePDFAnnotationsAsync(docID: doc.id)
+            } label: {
+                Image(systemName: "arrow.uturn.forward").frame(width: 34, height: 36)
+            }
+            .accessibilityLabel("Redo PDF annotation")
             Button {
                 state.isHybridSplitEnabled.toggle()
             } label: {
@@ -94,12 +126,9 @@ public struct PDFReaderView: View {
 
     private var dualStudyUtilityPill: some View {
         HStack(spacing: 16) {
-            // Left: Audio sync recorder
+            // Left: Audio sync recorder (real LectureAudioRecorder with contextual mic permission)
             Button {
-                state.isRecordingAudio.toggle()
-                if state.isRecordingAudio {
-                    state.showToast("Recording active — ensure legal consent where required.")
-                }
+                state.toggleAudioRecording(for: doc.id)
             } label: {
                 HStack(spacing: 8) {
                     Circle()
@@ -162,9 +191,11 @@ public struct PDFReaderView: View {
                 ForEach(PDFStampKind.allCases) { kind in
                     Button(kind.rawValue) {
                         selectedStamp = kind
+                        undoneAnnotations.removeAll()
                         var anns = state.pdfAnnotationsByDoc[doc.id] ?? []
-                        anns.append(PDFAnnotationRecord(documentID: doc.id, pageIndex: state.activePageIndex, kind: .stamp, pdfPageBounds: NFRect(x: 380, y: 650, width: 130, height: 34), colorHex: "#1E6B47", text: kind.rawValue, stampKind: kind))
+                        anns.append(PDFAnnotationRecord(documentID: doc.id, pageIndex: state.activePageIndex, kind: .stamp, pdfPageBounds: NFRect(x: 380, y: 650, width: 130, height: 34), colorHex: NFColorToken.SemanticHex.successLight, text: kind.rawValue, stampKind: kind))
                         state.pdfAnnotationsByDoc[doc.id] = anns
+                        state.savePDFAnnotationsAsync(docID: doc.id)
                         state.showToast("Stamped '\(kind.rawValue)' in PDF page-space coordinates.")
                     }
                 }
@@ -197,26 +228,33 @@ public struct PDFReaderView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 6) {
-                    let outline = (1...4).map { "4.\($0) Section Topic" }
-                    ForEach(Array(outline.enumerated()), id: \.offset) { idx, title in
-                        if outlineSearch.isEmpty || title.localizedCaseInsensitiveContains(outlineSearch) {
-                            Button {
-                                state.activePageIndex = idx
-                            } label: {
-                                HStack {
-                                    Text(title)
-                                        .font(.system(size: 12, weight: state.activePageIndex == idx ? .semibold : .regular))
-                                        .foregroundStyle(state.activePageIndex == idx ? NFColorToken.brandRoyalAzure : NFColorToken.textPrimary)
-                                    Spacer()
-                                    Text("(p. \(idx + 1))")
-                                        .font(.system(size: 11))
-                                        .foregroundStyle(NFColorToken.textSecondary)
+                    if outlineNodes.isEmpty {
+                        Text("No outline entries in this PDF.")
+                            .font(.system(size: 12))
+                            .foregroundStyle(NFColorToken.textSecondary)
+                            .padding(.vertical, 6)
+                    } else {
+                        ForEach(outlineNodes) { node in
+                            if outlineSearch.isEmpty || node.title.localizedCaseInsensitiveContains(outlineSearch) {
+                                Button {
+                                    state.activePageIndex = node.pageIndex
+                                } label: {
+                                    HStack {
+                                        Text(node.title)
+                                            .font(.system(size: 12, weight: state.activePageIndex == node.pageIndex ? .semibold : .regular))
+                                            .foregroundStyle(state.activePageIndex == node.pageIndex ? NFColorToken.brandRoyalAzure : NFColorToken.textPrimary)
+                                            .lineLimit(1)
+                                        Spacer()
+                                        Text("(p. \(node.pageIndex + 1))")
+                                            .font(.system(size: 11))
+                                            .foregroundStyle(NFColorToken.textSecondary)
+                                    }
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 7)
+                                    .background(state.activePageIndex == node.pageIndex ? NFColorToken.brandRoyalAzure.opacity(0.12) : Color.clear, in: RoundedRectangle(cornerRadius: 8))
                                 }
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 7)
-                                .background(state.activePageIndex == idx ? NFColorToken.brandRoyalAzure.opacity(0.12) : Color.clear, in: RoundedRectangle(cornerRadius: 8))
+                                .buttonStyle(.plain)
                             }
-                            .buttonStyle(.plain)
                         }
                     }
 
@@ -268,6 +306,7 @@ public struct PDFReaderView: View {
                     if var list = state.tapesByDoc[doc.id], let idx = list.firstIndex(where: { $0.id == tape.id }) {
                         list[idx].isRevealed.toggle()
                         state.tapesByDoc[doc.id] = list
+                        state.saveElementsAsync(docID: doc.id)
                     }
                 }
                 .offset(y: 40)

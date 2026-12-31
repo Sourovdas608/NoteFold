@@ -19,13 +19,16 @@ struct NotefoldWidgetProvider: TimelineProvider {
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<NotefoldWidgetEntry>) -> Void) {
-        // Locked Vault items are strictly excluded from shared App Group widget snapshots (§7.3).
+        // Locked Vault items are strictly excluded before writing to the shared App Group snapshot (§7.3).
+        let defaults = UserDefaults(suiteName: "group.com.notefold.app")
+        let titles = defaults?.stringArray(forKey: "nf.widget.recentNonVaultTitles") ?? []
+        let due = defaults?.integer(forKey: "nf.widget.dueFlashcardCount") ?? 0
         let entry = NotefoldWidgetEntry(
             date: Date(),
-            recentTitles: ["Lecture 12: Synaptic Plasticity", "Quantum Mechanics Ch. 4"],
-            dueFlashcardCount: 5
+            recentTitles: titles.isEmpty ? ["Open Notefold to start writing"] : Array(titles.prefix(3)),
+            dueFlashcardCount: due
         )
-        let next = Calendar.current.date(byAdding: .hour, value: 1, to: Date()) ?? Date()
+        let next = Calendar.current.date(byAdding: .minute, value: 30, to: Date()) ?? Date()
         completion(Timeline(entries: [entry], policy: .after(next)))
     }
 }

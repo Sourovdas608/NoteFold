@@ -23,23 +23,66 @@ public final class NotefoldAppState {
     public let searchIndex: SearchIndexDatabase?
     public let ragPipeline: HybridRAGPipeline?
     public let vaultSession = VaultSessionManager()
+    #if os(iOS)
+    public let audioRecorder = LectureAudioRecorder()
+    #endif
+    private let workspaceMetaURL: URL
+    private var canvasUndoHandler: (() -> Void)?
+    private var canvasRedoHandler: (() -> Void)?
+    private var canvasCanUndoProvider: (() -> Bool)?
+    private var canvasCanRedoProvider: (() -> Bool)?
+
+    private struct WorkspaceMeta: Codable {
+        var hasSeededDemo: Bool = true
+        var folders: [Folder] = []
+        var bookmarksByDoc: [UUID: [BookmarkItem]] = [:]
+        var conflicts: [ConflictBranchRecord] = []
+        var decks: [FlashcardDeck] = []
+    }
 
     // MARK: - Persistent Preferences (No secrets stored in UserDefaults!)
     public var hasCompletedOnboarding: Bool {
         didSet { UserDefaults.standard.set(hasCompletedOnboarding, forKey: "nf.onboarding.done") }
     }
-    public var appearance: AppearancePreference = .system
-    public var smartPaperInversionDefault: Bool = true
-    public var highContrastEnabled: Bool = false
-    public var dockPosition: DockPosition = .top
-    public var leftHandedMirror: Bool = false
-    public var batterySaverMode: BatterySaverMode = .adaptive
-    public var activeInkBackend: InkEngineBackend = .pencilKit
-    public var allowsFingerDrawing: Bool = false
-    public var scribbleToEraseEnabled: Bool = true
-    public var twoFingerUndoEnabled: Bool = true
-    public var preferredOCRLanguage: String = "en-US"
-    public var exifStripEnabled: Bool = true
+    public var defaultPaperTemplate: PaperTemplate = .dotted {
+        didSet { UserDefaults.standard.set(defaultPaperTemplate.rawValue, forKey: "nf.pref.defaultTemplate") }
+    }
+    public var appearance: AppearancePreference = .system {
+        didSet { UserDefaults.standard.set(appearance.rawValue, forKey: "nf.pref.appearance") }
+    }
+    public var smartPaperInversionDefault: Bool = true {
+        didSet { UserDefaults.standard.set(smartPaperInversionDefault, forKey: "nf.pref.smartPaper") }
+    }
+    public var highContrastEnabled: Bool = false {
+        didSet { UserDefaults.standard.set(highContrastEnabled, forKey: "nf.pref.highContrast") }
+    }
+    public var dockPosition: DockPosition = .top {
+        didSet { UserDefaults.standard.set(dockPosition.rawValue, forKey: "nf.pref.dockPosition") }
+    }
+    public var leftHandedMirror: Bool = false {
+        didSet { UserDefaults.standard.set(leftHandedMirror, forKey: "nf.pref.leftHanded") }
+    }
+    public var batterySaverMode: BatterySaverMode = .adaptive {
+        didSet { UserDefaults.standard.set(batterySaverMode.rawValue, forKey: "nf.pref.batterySaver") }
+    }
+    public var activeInkBackend: InkEngineBackend = .pencilKit {
+        didSet { UserDefaults.standard.set(activeInkBackend.rawValue, forKey: "nf.pref.inkBackend") }
+    }
+    public var allowsFingerDrawing: Bool = false {
+        didSet { UserDefaults.standard.set(allowsFingerDrawing, forKey: "nf.pref.fingerDraw") }
+    }
+    public var scribbleToEraseEnabled: Bool = true {
+        didSet { UserDefaults.standard.set(scribbleToEraseEnabled, forKey: "nf.pref.scribbleErase") }
+    }
+    public var twoFingerUndoEnabled: Bool = true {
+        didSet { UserDefaults.standard.set(twoFingerUndoEnabled, forKey: "nf.pref.twoFingerUndo") }
+    }
+    public var preferredOCRLanguage: String = "en-US" {
+        didSet { UserDefaults.standard.set(preferredOCRLanguage, forKey: "nf.pref.ocrLang") }
+    }
+    public var exifStripEnabled: Bool = true {
+        didSet { UserDefaults.standard.set(exifStripEnabled, forKey: "nf.pref.exifStrip") }
+    }
     public var aiMasterEnabled: Bool = false          // AI is OFF by default (§4.1 & §7.6)
     public var cloudAIEnabled: Bool = false
     public var selectedProvider: LLMProviderKind = .onDevice
@@ -141,6 +184,7 @@ public final class NotefoldAppState {
     // MARK: - Vault Security State
     public var isVaultConfigured: Bool = false
     public var isVaultUnlocked: Bool = false
+    public var isDerivingVaultKey: Bool = false
     public var pendingRecoveryWords: [String] = []
     public var vaultLockError: String? = nil
 
@@ -150,6 +194,10 @@ public final class NotefoldAppState {
     public var isPrivacyVeilActive: Bool = false
     public var selectedDocIDsForBulk: Set<UUID> = []
     public var isMultiSelectMode: Bool = false
+    public var undoRevisionTick: Int = 0
+    public var lastExportedURL: URL? = nil
+    public var showShareSheet: Bool = false
+    public var pendingOCRReviewTarget: SearchResultItem? = nil
 
     private var timerTask: Task<Void, Never>?
 
@@ -162,15 +210,97 @@ public final class NotefoldAppState {
         try? fm.createDirectory(at: docsDir, withIntermediateDirectories: true)
         try? fm.createDirectory(at: appSupport, withIntermediateDirectories: true)
 
+        self.workspaceMetaURL = appSupport.appendingPathComponent("workspace_meta.json")
         self.notepkgStore = NotepkgStore(notebooksRootURL: docsDir)
         self.walJournal = WALRecoveryJournal(journalDir: appSupport.appendingPathComponent("wal_journal", isDirectory: true))
         let idx = try? SearchIndexDatabase(databaseURL: appSupport.appendingPathComponent("index/search_index.sqlite"))
         self.searchIndex = idx
         self.ragPipeline = idx.map { HybridRAGPipeline(searchIndex: $0) }
         self.hasCompletedOnboarding = UserDefaults.standard.bool(forKey: "nf.onboarding.done")
+        loadPreferences()
 
-        seedAndBootstrap()
+        loadOrSeedWorkspace()
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            self.isVaultConfigured = await self.vaultSession.isConfigured
+        }
+        consumePendingAppIntent()
         startBackgroundTicker()
+    }
+
+    private func loadPreferences() {
+        let ud = UserDefaults.standard
+        if let raw = ud.string(forKey: "nf.pref.defaultTemplate"), let v = PaperTemplate(rawValue: raw) { defaultPaperTemplate = v }
+        if let raw = ud.string(forKey: "nf.pref.appearance"), let v = AppearancePreference(rawValue: raw) { appearance = v }
+        if ud.object(forKey: "nf.pref.smartPaper") != nil { smartPaperInversionDefault = ud.bool(forKey: "nf.pref.smartPaper") }
+        if ud.object(forKey: "nf.pref.highContrast") != nil { highContrastEnabled = ud.bool(forKey: "nf.pref.highContrast") }
+        if let raw = ud.string(forKey: "nf.pref.dockPosition"), let v = DockPosition(rawValue: raw) { dockPosition = v }
+        if ud.object(forKey: "nf.pref.leftHanded") != nil { leftHandedMirror = ud.bool(forKey: "nf.pref.leftHanded") }
+        if let raw = ud.string(forKey: "nf.pref.batterySaver"), let v = BatterySaverMode(rawValue: raw) { batterySaverMode = v }
+        if let raw = ud.string(forKey: "nf.pref.inkBackend"), let v = InkEngineBackend(rawValue: raw) { activeInkBackend = v }
+        if ud.object(forKey: "nf.pref.fingerDraw") != nil { allowsFingerDrawing = ud.bool(forKey: "nf.pref.fingerDraw") }
+        if ud.object(forKey: "nf.pref.scribbleErase") != nil { scribbleToEraseEnabled = ud.bool(forKey: "nf.pref.scribbleErase") }
+        if ud.object(forKey: "nf.pref.twoFingerUndo") != nil { twoFingerUndoEnabled = ud.bool(forKey: "nf.pref.twoFingerUndo") }
+        if let raw = ud.string(forKey: "nf.pref.ocrLang") { preferredOCRLanguage = raw }
+        if ud.object(forKey: "nf.pref.exifStrip") != nil { exifStripEnabled = ud.bool(forKey: "nf.pref.exifStrip") }
+    }
+
+    private func loadOrSeedWorkspace() {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        if let metaData = try? Data(contentsOf: workspaceMetaURL),
+           let meta = try? decoder.decode(WorkspaceMeta.self, from: metaData),
+           meta.hasSeededDemo {
+            let manifests = notepkgStore.loadAllManifests()
+            self.folders = meta.folders
+            self.bookmarksByDoc = meta.bookmarksByDoc
+            self.conflicts = meta.conflicts
+            if !meta.decks.isEmpty { self.decks = meta.decks }
+
+            var docs: [NotefoldDocument] = []
+            var pagesMap: [UUID: [Page]] = [:]
+            for m in manifests {
+                let doc = m.document
+                docs.append(doc)
+                pagesMap[doc.id] = m.pages
+                let anns = notepkgStore.loadPDFAnnotations(docID: doc.id)
+                if !anns.isEmpty { pdfAnnotationsByDoc[doc.id] = anns }
+                if doc.type == .pdf, let pdf = notepkgStore.loadSourcePDF(docID: doc.id) {
+                    pdfDataByDoc[doc.id] = pdf
+                }
+                if let blocks = notepkgStore.loadJSON([TypedBlock].self, relativePath: "pages/typed_blocks.json", docID: doc.id) {
+                    typedBlocksByDoc[doc.id] = blocks
+                }
+                if let firstPage = m.pages.first {
+                    let elems = notepkgStore.loadPageElements(docID: doc.id, pageID: firstPage.id)
+                    if !elems.stickyNotes.isEmpty { stickiesByDoc[doc.id] = elems.stickyNotes }
+                    if !elems.tapeStrips.isEmpty { tapesByDoc[doc.id] = elems.tapeStrips }
+                    if !elems.whiteboardObjects.isEmpty { whiteboardObjectsByDoc[doc.id] = elems.whiteboardObjects }
+                }
+                for p in m.pages {
+                    if let pk = notepkgStore.loadPencilKitData(docID: doc.id, pageID: p.id) {
+                        pkDataByPage[p.id] = pk
+                    }
+                    if let strokes = try? notepkgStore.loadPageStrokes(docID: doc.id, pageID: p.id), !strokes.isEmpty {
+                        strokesByPage[p.id] = strokes
+                    }
+                }
+            }
+            self.documents = docs
+            self.pagesByDoc = pagesMap
+            let wal = walJournal
+            Task.detached(priority: .utility) {
+                let pending = await wal.detectPendingRecoveryCandidates()
+                if !pending.isEmpty {
+                    await MainActor.run { [weak self] in self?.recoveryCandidates = pending }
+                }
+            }
+            syncWidgetSnapshot()
+            return
+        }
+
+        // First-ever run: seed deterministic demo workspace once (never duplicates on relaunch!).
+        seedAndBootstrap()
     }
 
     private func seedAndBootstrap() {
@@ -203,11 +333,11 @@ public final class NotefoldAppState {
 
         if let board = documents.first(where: { $0.type == .whiteboard }) {
             whiteboardObjectsByDoc[board.id] = [
-                WhiteboardObject(kind: .frame, worldBounds: NFRect(x: 80, y: 120, width: 320, height: 220), zIndex: 0, text: "Set-Point & Error", colorHex: "#EEF2FF"),
-                WhiteboardObject(kind: .sticky, worldBounds: NFRect(x: 110, y: 180, width: 220, height: 110), zIndex: 1, text: "e(t) = r(t) - y(t)\nTarget overshoot < 4%", colorHex: "#FEF08A"),
-                WhiteboardObject(kind: .shape, worldBounds: NFRect(x: 470, y: 150, width: 210, height: 120), zIndex: 1, text: "PID Controller\nKp + Ki/s + Kd·s", colorHex: "#DBEAFE"),
-                WhiteboardObject(kind: .shape, worldBounds: NFRect(x: 750, y: 150, width: 190, height: 120), zIndex: 1, text: "Actuator Plant\nG(s) = 1 / (Js² + bs)", colorHex: "#CCFBF1"),
-                WhiteboardObject(kind: .sticky, worldBounds: NFRect(x: 490, y: 340, width: 240, height: 120), zIndex: 1, text: "Anti-windup clamp prevents integrator saturation during step input.", colorHex: "#FCE7F3"),
+                WhiteboardObject(kind: .frame, worldBounds: NFRect(x: 80, y: 120, width: 320, height: 220), zIndex: 0, text: "Set-Point & Error", colorHex: NFColorToken.SemanticHex.calloutLight),
+                WhiteboardObject(kind: .sticky, worldBounds: NFRect(x: 110, y: 180, width: 220, height: 110), zIndex: 1, text: "e(t) = r(t) - y(t)\nTarget overshoot < 4%", colorHex: NFColorToken.SemanticHex.stickyYellow),
+                WhiteboardObject(kind: .shape, worldBounds: NFRect(x: 470, y: 150, width: 210, height: 120), zIndex: 1, text: "PID Controller\nKp + Ki/s + Kd·s", colorHex: NFColorToken.SemanticHex.nodeBlue),
+                WhiteboardObject(kind: .shape, worldBounds: NFRect(x: 750, y: 150, width: 190, height: 120), zIndex: 1, text: "Actuator Plant\nG(s) = 1 / (Js² + bs)", colorHex: NFColorToken.SemanticHex.nodeTeal),
+                WhiteboardObject(kind: .sticky, worldBounds: NFRect(x: 490, y: 340, width: 240, height: 120), zIndex: 1, text: "Anti-windup clamp prevents integrator saturation during step input.", colorHex: NFColorToken.SemanticHex.stickyRose),
             ]
         }
 
@@ -215,8 +345,8 @@ public final class NotefoldAppState {
            let generated = PDFService.generateSampleTextbookPDF(title: pdf.title) {
             pdfDataByDoc[pdf.id] = generated
             pdfAnnotationsByDoc[pdf.id] = [
-                PDFAnnotationRecord(documentID: pdf.id, pageIndex: 0, kind: .highlight, pdfPageBounds: NFRect(x: 56, y: 616, width: 420, height: 20), colorHex: "#FDE047", text: "H |psi> = E |psi>"),
-                PDFAnnotationRecord(documentID: pdf.id, pageIndex: 0, kind: .stamp, pdfPageBounds: NFRect(x: 430, y: 675, width: 120, height: 34), colorHex: "#1E6B47", text: "EXAM KEY", stampKind: .examKey),
+                PDFAnnotationRecord(documentID: pdf.id, pageIndex: 0, kind: .highlight, pdfPageBounds: NFRect(x: 56, y: 616, width: 420, height: 20), colorHex: NFColorToken.SemanticHex.highlightYellow, text: "H |psi> = E |psi>"),
+                PDFAnnotationRecord(documentID: pdf.id, pageIndex: 0, kind: .stamp, pdfPageBounds: NFRect(x: 430, y: 675, width: 120, height: 34), colorHex: NFColorToken.SemanticHex.successLight, text: "EXAM KEY", stampKind: .examKey),
             ]
             bookmarksByDoc[pdf.id] = [
                 BookmarkItem(documentID: pdf.id, pageIndex: 0, label: "4.1 Schrödinger Equation"),
@@ -224,9 +354,18 @@ public final class NotefoldAppState {
             ]
         }
 
-        // Index non-vault documents in workspace-global search_index.sqlite + persist manifests
+        saveWorkspaceMetaAsync()
+        syncWidgetSnapshot()
+
+        // Index non-vault documents in workspace-global search_index.sqlite + persist manifests & content
         let docsSnapshot = documents
         let pagesSnapshot = pagesByDoc
+        let stickiesSnap = stickiesByDoc
+        let tapesSnap = tapesByDoc
+        let boardsSnap = whiteboardObjectsByDoc
+        let blocksSnap = typedBlocksByDoc
+        let pdfsSnap = pdfDataByDoc
+        let annsSnap = pdfAnnotationsByDoc
         let store = notepkgStore
         let idx = searchIndex
         let wal = walJournal
@@ -234,6 +373,23 @@ public final class NotefoldAppState {
             for doc in docsSnapshot {
                 let docPages = pagesSnapshot[doc.id] ?? []
                 try? store.saveManifest(NotepkgManifest(document: doc, pages: docPages))
+                if let firstPage = docPages.first {
+                    let payload = PageElementsPayload(
+                        stickyNotes: stickiesSnap[doc.id] ?? [],
+                        tapeStrips: tapesSnap[doc.id] ?? [],
+                        whiteboardObjects: boardsSnap[doc.id] ?? []
+                    )
+                    try? store.savePageElements(payload, docID: doc.id, pageID: firstPage.id)
+                }
+                if let blocks = blocksSnap[doc.id] {
+                    try? store.saveJSON(blocks, relativePath: "pages/typed_blocks.json", docID: doc.id)
+                }
+                if let pdfBytes = pdfsSnap[doc.id] {
+                    _ = try? store.saveSourcePDF(pdfBytes, docID: doc.id)
+                }
+                if let anns = annsSnap[doc.id] {
+                    try? store.savePDFAnnotations(anns, docID: doc.id)
+                }
                 if let idx, !doc.isLockedVault {
                     for p in docPages {
                         try? await idx.upsertChunk(
@@ -422,33 +578,39 @@ public final class NotefoldAppState {
         folderID: UUID? = nil
     ) {
         let finalTitle = title.trimmingCharacters(in: .whitespaces).isEmpty ? "Untitled \(type.label)" : title
+        let effectiveTemplate = (type == .notebook || type == .quickNote) ? template : template
         let doc = NotefoldDocument(
             folderID: folderID ?? selectedFolderID,
             type: type,
             title: finalTitle,
             subtitle: type == .whiteboard ? "Infinite Board • New" : "1 page • Just now",
-            defaultTemplate: template,
+            defaultTemplate: effectiveTemplate,
             paperSize: type == .whiteboard ? .whiteboard : paperSize,
             coverHue: hue
         )
-        let firstPage = Page(documentID: doc.id, order: 0, size: doc.paperSize.portraitSize, template: template)
+        let firstPage = Page(documentID: doc.id, order: 0, size: doc.paperSize.portraitSize, template: effectiveTemplate)
         documents.insert(doc, at: 0)
         pagesByDoc[doc.id] = [firstPage]
         if type == .typedDoc {
-            typedBlocksByDoc[doc.id] = [
+            let blocks = [
                 TypedBlock(kind: .paragraph, text: "Start typing, or press / to insert a table, LaTeX math, callout, unit calculation, or inline sketch."),
             ]
+            typedBlocksByDoc[doc.id] = blocks
+            saveTypedBlocksAsync(docID: doc.id)
         }
         if type == .pdf, let sample = PDFService.generateSampleTextbookPDF(title: finalTitle) {
             pdfDataByDoc[doc.id] = sample
+            let store = notepkgStore
+            Task.detached(priority: .utility) { _ = try? store.saveSourcePDF(sample, docID: doc.id) }
         }
         persistAsync(doc: doc)
+        syncWidgetSnapshot()
         openDocument(doc.id)
         flashSavedIndicator()
     }
 
     public func createInstantQuickNote() {
-        createDocument(type: .quickNote, title: "QuickNote \(Self.shortTimeFormatter.string(from: Date()))", template: .dotted, hue: .amber, folderID: nil)
+        createDocument(type: .quickNote, title: "QuickNote \(Self.shortTimeFormatter.string(from: Date()))", template: defaultPaperTemplate, hue: .amber, folderID: nil)
     }
 
     public func mergeQuickNote(_ quickNoteID: UUID, into targetNotebookID: UUID) {
@@ -519,8 +681,10 @@ public final class NotefoldAppState {
     public func addStickyNote(to docID: UUID) {
         var list = stickiesByDoc[docID] ?? []
         let offset = Double(list.count * 24)
-        list.append(StickyNoteItem(title: "Idea", body: "Tap to edit sticky note...", frame: NFRect(x: 90 + offset, y: 140 + offset, width: 220, height: 140)))
+        // Use empty body so StickyNoteCardView shows a genuine placeholder instead of editable text.
+        list.append(StickyNoteItem(title: "Idea", body: "", frame: NFRect(x: 90 + offset, y: 140 + offset, width: 220, height: 140)))
         stickiesByDoc[docID] = list
+        saveElementsAsync(docID: docID)
         flashSavedIndicator()
     }
 
@@ -529,6 +693,7 @@ public final class NotefoldAppState {
         let offset = Double(list.count * 48)
         list.append(TapeStripItem(label: "TAP TO REVEAL ANSWER", frame: NFRect(x: 90, y: 260 + offset, width: 290, height: 42)))
         tapesByDoc[docID] = list
+        saveElementsAsync(docID: docID)
         flashSavedIndicator()
     }
 
@@ -536,7 +701,218 @@ public final class NotefoldAppState {
         guard var list = tapesByDoc[docID] else { return }
         for i in list.indices { list[i].isRevealed = false }
         tapesByDoc[docID] = list
+        saveElementsAsync(docID: docID)
         showToast("All tape strips reset for active recall.")
+    }
+
+    public func savePencilKitData(_ data: Data, docID: UUID, pageID: UUID) {
+        pkDataByPage[pageID] = data
+        let title = documents.first(where: { $0.id == docID })?.title ?? "Untitled"
+        let pageIdx = activePageIndex
+        let store = notepkgStore
+        let wal = walJournal
+        Task.detached(priority: .utility) {
+            try? store.savePencilKitData(data, docID: docID, pageID: pageID)
+            await wal.markCheckpointed(documentID: docID, pageID: pageID)
+            _ = title; _ = pageIdx
+        }
+        flashSavedIndicator()
+    }
+
+    public func registerCanvasUndoHandlers(
+        undo: @escaping () -> Void,
+        redo: @escaping () -> Void,
+        canUndo: @escaping () -> Bool,
+        canRedo: @escaping () -> Bool
+    ) {
+        self.canvasUndoHandler = undo
+        self.canvasRedoHandler = redo
+        self.canvasCanUndoProvider = canUndo
+        self.canvasCanRedoProvider = canRedo
+    }
+
+    public var canPerformCanvasUndo: Bool {
+        _ = undoRevisionTick
+        return canvasCanUndoProvider?() ?? undoStack.canUndo
+    }
+
+    public var canPerformCanvasRedo: Bool {
+        _ = undoRevisionTick
+        return canvasCanRedoProvider?() ?? undoStack.canRedo
+    }
+
+    public func performUndo() {
+        canvasUndoHandler?()
+        undoRevisionTick += 1
+    }
+
+    public func performRedo() {
+        canvasRedoHandler?()
+        undoRevisionTick += 1
+    }
+
+    public func restoreHistoryRevision(_ rev: PageRevision) {
+        guard let docID = activeDocumentID, let page = activePage else { return }
+        // Safety first: save current head state as a new checkpoint before restoring.
+        let currentStrokes = strokesByPage[page.id] ?? []
+        let currentElems = PageElementsPayload(
+            stickyNotes: stickiesByDoc[docID] ?? [],
+            tapeStrips: tapesByDoc[docID] ?? [],
+            whiteboardObjects: whiteboardObjectsByDoc[docID] ?? []
+        )
+        let store = notepkgStore
+        Task.detached {
+            _ = try? store.saveHistoryCheckpoint(docID: docID, pageID: page.id, strokes: currentStrokes, elements: currentElems, summary: "Auto-backup before restore to r\(rev.revNumber)")
+            guard let delta = try? store.loadHistoryDelta(docID: docID, deltaRef: rev.deltaRef) else { return }
+            let restoredStrokes = (try? StrokeBinaryCodec.decode(delta.strokesData)) ?? []
+            try? store.savePageStrokes(restoredStrokes, docID: docID, pageID: page.id)
+            try? store.savePageElements(delta.elements, docID: docID, pageID: page.id)
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.strokesByPage[page.id] = restoredStrokes
+                self.stickiesByDoc[docID] = delta.elements.stickyNotes
+                self.tapesByDoc[docID] = delta.elements.tapeStrips
+                self.whiteboardObjectsByDoc[docID] = delta.elements.whiteboardObjects
+                self.refreshHistoryRevisions()
+                self.showToast("Restored Revision #\(rev.revNumber) non-destructively (previous state backed up).")
+            }
+        }
+    }
+
+    public func saveReviewedOCRCopy(for item: SearchResultItem, text: String) {
+        let docID = item.documentID
+        var blocks = typedBlocksByDoc[docID] ?? []
+        blocks.append(TypedBlock(kind: .callout, text: text, calloutTitle: "Reviewed OCR Copy (p. \(item.pageIndex + 1))"))
+        typedBlocksByDoc[docID] = blocks
+        saveTypedBlocksAsync(docID: docID)
+        showToast("Saved reviewed text copy to \(item.documentTitle) (original ink untouched).")
+    }
+
+    public func toggleAudioRecording(for docID: UUID) {
+        #if os(iOS)
+        if isRecordingAudio {
+            let duration = audioRecorder.stop()
+            isRecordingAudio = false
+            if let idx = documents.firstIndex(where: { $0.id == docID }) {
+                documents[idx].hasAudioRecording = true
+                persistAsync(doc: documents[idx])
+            }
+            showToast(String(format: "Saved lecture recording (%.0fs).", duration))
+            return
+        }
+        let dir = notepkgStore.bundleURL(for: docID).appendingPathComponent("assets", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent("lecture_\(Int(Date().timeIntervalSince1970)).m4a")
+        Task {
+            let res = await audioRecorder.requestPermissionAndStart(outputURL: url)
+            await MainActor.run {
+                switch res {
+                case .success:
+                    self.recordingElapsedSeconds = 0
+                    self.isRecordingAudio = true
+                    self.showToast("Recording active — ensure legal consent where required.")
+                case .failure(let err):
+                    self.isRecordingAudio = false
+                    self.showToast(err.localizedDescription)
+                }
+            }
+        }
+        #else
+        showToast("Audio recording requires iPadOS.")
+        #endif
+    }
+
+    public func saveElementsAsync(docID: UUID) {
+        guard let firstPage = pagesByDoc[docID]?.first else { return }
+        let payload = PageElementsPayload(
+            stickyNotes: stickiesByDoc[docID] ?? [],
+            tapeStrips: tapesByDoc[docID] ?? [],
+            whiteboardObjects: whiteboardObjectsByDoc[docID] ?? []
+        )
+        let store = notepkgStore
+        Task.detached(priority: .utility) {
+            try? store.savePageElements(payload, docID: docID, pageID: firstPage.id)
+        }
+    }
+
+    public func saveTypedBlocksAsync(docID: UUID) {
+        let blocks = typedBlocksByDoc[docID] ?? []
+        let store = notepkgStore
+        Task.detached(priority: .utility) {
+            try? store.saveJSON(blocks, relativePath: "pages/typed_blocks.json", docID: docID)
+        }
+    }
+
+    public func savePDFAnnotationsAsync(docID: UUID) {
+        let anns = pdfAnnotationsByDoc[docID] ?? []
+        let store = notepkgStore
+        Task.detached(priority: .utility) {
+            try? store.savePDFAnnotations(anns, docID: docID)
+        }
+    }
+
+    public func saveWorkspaceMetaAsync() {
+        let meta = WorkspaceMeta(
+            hasSeededDemo: true,
+            folders: folders,
+            bookmarksByDoc: bookmarksByDoc,
+            conflicts: conflicts,
+            decks: decks
+        )
+        let url = workspaceMetaURL
+        Task.detached(priority: .utility) {
+            let enc = JSONEncoder()
+            enc.dateEncodingStrategy = .iso8601
+            if let data = try? enc.encode(meta) {
+                try? data.write(to: url, options: .atomic)
+                FileProtectionHelper.protectComplete(at: url)
+            }
+        }
+    }
+
+    /// Writes strictly NON-VAULT summary data to the App Group for WidgetKit (§7.3).
+    public func syncWidgetSnapshot() {
+        guard let defaults = UserDefaults(suiteName: "group.com.notefold.app") else { return }
+        let titles = documents
+            .filter { !$0.isLockedVault && $0.deletedAt == nil && !$0.isArchived }
+            .sorted { $0.modifiedAt > $1.modifiedAt }
+            .prefix(3)
+            .map(\.title)
+        let due = decks.map(\.dueCount).reduce(0, +)
+        defaults.set(Array(titles), forKey: "nf.widget.recentNonVaultTitles")
+        defaults.set(due, forKey: "nf.widget.dueFlashcardCount")
+    }
+
+    public func consumePendingAppIntent() {
+        let ud = UserDefaults.standard
+        if let title = ud.string(forKey: "nf.intent.pendingQuickNote") {
+            ud.removeObject(forKey: "nf.intent.pendingQuickNote")
+            hasCompletedOnboarding = true
+            createDocument(type: .quickNote, title: title, template: defaultPaperTemplate, hue: .amber, folderID: nil)
+        }
+        if let query = ud.string(forKey: "nf.intent.pendingSearch") {
+            ud.removeObject(forKey: "nf.intent.pendingSearch")
+            hasCompletedOnboarding = true
+            activeDocumentID = nil
+            primaryDestination = .search
+            performUniversalSearch(query)
+        }
+        let mins = ud.integer(forKey: "nf.intent.pendingTimerMinutes")
+        if mins > 0 {
+            ud.removeObject(forKey: "nf.intent.pendingTimerMinutes")
+            hasCompletedOnboarding = true
+            timekeeper.mode = .pomodoro
+            timekeeper.remainingSeconds = TimeInterval(mins * 60)
+            timekeeper.isRunning = true
+            activeDocumentID = nil
+            primaryDestination = .study
+        }
+        if ud.bool(forKey: "nf.intent.pendingStudyReview") {
+            ud.removeObject(forKey: "nf.intent.pendingStudyReview")
+            hasCompletedOnboarding = true
+            activeDocumentID = nil
+            primaryDestination = .study
+        }
     }
 
     public func commitStroke(_ stroke: VectorStroke, pageID: UUID) {
@@ -654,8 +1030,17 @@ public final class NotefoldAppState {
     // MARK: - Vault Controls (Undo + Clipboard Wipe + tmp_decrypted Purge, ST-20)
 
     public func setupVault(passphrase: String) async -> Bool {
+        isDerivingVaultKey = true
+        defer { isDerivingVaultKey = false }
         do {
-            let result = try await vaultSession.setup(passphrase: passphrase, kdfParams: .testFast)
+            #if DEBUG
+            // Pure-Swift 64 MiB Argon2id runs very slowly unoptimized (-Onone) in Debug;
+            // Release builds enforce the full RFC 9106 §7.2 interactive baseline (64 MiB, t=3, p=1).
+            let kdf = Argon2id.Parameters(memoryKiB: 2048, iterations: 2, parallelism: 1, outputLength: 32)
+            #else
+            let kdf = Argon2id.Parameters.interactive
+            #endif
+            let result = try await vaultSession.setup(passphrase: passphrase, kdfParams: kdf)
             isVaultConfigured = true
             isVaultUnlocked = true
             pendingRecoveryWords = result.recoveryWords
@@ -717,6 +1102,7 @@ public final class NotefoldAppState {
             createDocument(type: .notebook, title: "\(c.documentTitle) (Conflict Copy)", template: .dotted, hue: .amber)
         }
         conflicts[idx].resolved = true
+        saveWorkspaceMetaAsync()
         showToast(keepBoth ? "Saved both versions safely." : (keepLocal ? "Kept local version (remote archived)." : "Accepted remote version (local archived)."))
     }
 
@@ -753,6 +1139,8 @@ public final class NotefoldAppState {
         let store = notepkgStore
         let pages = pagesByDoc[doc.id] ?? []
         let idx = searchIndex
+        syncWidgetSnapshot()
+        saveWorkspaceMetaAsync()
         Task.detached(priority: .utility) {
             try? store.saveManifest(NotepkgManifest(document: doc, pages: pages))
             if let idx, !doc.isLockedVault {

@@ -326,10 +326,18 @@ public actor VaultSessionManager {
     private var activeHeader: VaultHeader?
     private var activeDEK: SymmetricKey?
     private let tempDecryptedURL: URL
+    private let headerStorageURL: URL
 
-    public init(tempDecryptedURL: URL? = nil) {
+    public init(headerStorageURL: URL? = nil, tempDecryptedURL: URL? = nil) {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        self.tempDecryptedURL = tempDecryptedURL ?? appSupport.appendingPathComponent("Notefold/tmp_decrypted", isDirectory: true)
+            .appendingPathComponent("Notefold", isDirectory: true)
+        self.headerStorageURL = headerStorageURL ?? appSupport.appendingPathComponent("vault_header.json")
+        self.tempDecryptedURL = tempDecryptedURL ?? appSupport.appendingPathComponent("tmp_decrypted", isDirectory: true)
+        // Restore non-secret encrypted header metadata (salt, KDF params, wrapped DEK) across launches.
+        if let data = try? Data(contentsOf: self.headerStorageURL),
+           let loaded = try? JSONDecoder().decode(VaultHeader.self, from: data) {
+            self.activeHeader = loaded
+        }
     }
 
     public var isConfigured: Bool { activeHeader != nil }
@@ -338,14 +346,28 @@ public actor VaultSessionManager {
 
     public func configure(header: VaultHeader) {
         self.activeHeader = header
+        persistHeader(header)
     }
 
     public func setup(passphrase: String, kdfParams: Argon2id.Parameters = .interactive) throws -> (header: VaultHeader, recoveryWords: [String]) {
         let result = try EnvelopeEncryption.createVault(passphrase: passphrase, kdfParams: kdfParams)
         self.activeHeader = result.header
         self.activeDEK = result.dek
+        persistHeader(result.header)
         try ensureExcludedTempDir()
         return (result.header, result.recoveryWords)
+    }
+
+    private func persistHeader(_ header: VaultHeader) {
+        do {
+            try FileManager.default.createDirectory(at: headerStorageURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let data = try JSONEncoder().encode(header)
+            try data.write(to: headerStorageURL, options: .atomic)
+            FileProtectionHelper.protectComplete(at: headerStorageURL)
+            FileProtectionHelper.excludeFromBackup(at: headerStorageURL)
+        } catch {
+            RedactedLogger.error("vault_header_persist_failed", code: "IO")
+        }
     }
 
     public func unlock(passphrase: String) throws {

@@ -6,7 +6,6 @@ import SwiftUI
 public struct OnboardingView: View {
     @Bindable var state: NotefoldAppState
     @State private var step: Int = 0
-    @State private var selectedTemplate: PaperTemplate = .dotted
 
     public init(state: NotefoldAppState) {
         self.state = state
@@ -186,7 +185,7 @@ public struct OnboardingView: View {
                 HStack(spacing: 12) {
                     ForEach([PaperTemplate.dotted, .ruled, .grid, .cornell, .labNote]) { tpl in
                         Button {
-                            selectedTemplate = tpl
+                            state.defaultPaperTemplate = tpl
                         } label: {
                             VStack(spacing: 6) {
                                 PaperTemplateCanvas(template: tpl, isDarkInverted: state.smartPaperInversionDefault)
@@ -194,7 +193,7 @@ public struct OnboardingView: View {
                                     .clipShape(RoundedRectangle(cornerRadius: 8))
                                     .overlay(
                                         RoundedRectangle(cornerRadius: 8)
-                                            .strokeBorder(selectedTemplate == tpl ? NFColorToken.brandRoyalAzure : NFColorToken.borderInteractive.opacity(0.5), lineWidth: selectedTemplate == tpl ? 2 : 1)
+                                            .strokeBorder(state.defaultPaperTemplate == tpl ? NFColorToken.brandRoyalAzure : NFColorToken.borderInteractive.opacity(0.5), lineWidth: state.defaultPaperTemplate == tpl ? 2 : 1)
                                     )
                                 Text(tpl.rawValue)
                                     .font(.system(size: 11, weight: .medium))

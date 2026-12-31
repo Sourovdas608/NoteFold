@@ -127,6 +127,58 @@ public struct NotepkgStore: Sendable {
         }
     }
 
+    /// Loads all supported `.notepkg` manifests in `notebooksRootURL`, skipping corrupt/unsupported bundles safely.
+    public func loadAllManifests() -> [NotepkgManifest] {
+        let fm = FileManager.default
+        guard let items = try? fm.contentsOfDirectory(at: notebooksRootURL, includingPropertiesForKeys: nil) else {
+            return []
+        }
+        var results: [NotepkgManifest] = []
+        for url in items where url.pathExtension == "notepkg" {
+            let name = url.deletingPathExtension().lastPathComponent
+            guard let id = UUID(uuidString: name) else { continue }
+            if let manifest = try? loadManifest(docID: id) {
+                results.append(manifest)
+            }
+        }
+        return results.sorted { $0.document.modifiedAt > $1.document.modifiedAt }
+    }
+
+    public func loadSourcePDF(docID: UUID) -> Data? {
+        try? Data(contentsOf: sourcePDFURL(for: docID))
+    }
+
+    public func saveJSON<T: Encodable>(_ value: T, relativePath: String, docID: UUID) throws {
+        let root = try ensureDirectories(for: docID)
+        let target = try ZipSlipValidator.validatedDestination(entryRelativePath: relativePath, inside: root)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        try atomicWrite(data: try encoder.encode(value), to: target)
+    }
+
+    public func loadJSON<T: Decodable>(_ type: T.Type, relativePath: String, docID: UUID) -> T? {
+        let root = bundleURL(for: docID)
+        guard let target = try? ZipSlipValidator.validatedDestination(entryRelativePath: relativePath, inside: root),
+              let data = try? Data(contentsOf: target) else { return nil }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try? decoder.decode(type, from: data)
+    }
+
+    /// Exports a portable copy of a `.notepkg` bundle to `destinationDir/<docTitle>.notepkg`.
+    public func exportBundleCopy(docID: UUID, safeFileName: String, to destinationDir: URL) throws -> URL {
+        let src = bundleURL(for: docID)
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: src.path) else { throw NotepkgError.bundleNotFound }
+        try fm.createDirectory(at: destinationDir, withIntermediateDirectories: true)
+        let clean = safeFileName.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: "..", with: "")
+        let dest = destinationDir.appendingPathComponent("\(clean.isEmpty ? docID.uuidString : clean).notepkg", isDirectory: true)
+        if fm.fileExists(atPath: dest.path) { try fm.removeItem(at: dest) }
+        try fm.copyItem(at: src, to: dest)
+        return dest
+    }
+
     public func savePageStrokes(_ strokes: [VectorStroke], docID: UUID, pageID: UUID) throws {
         try checkDiskSpaceAvailable()
         let root = try ensureDirectories(for: docID)

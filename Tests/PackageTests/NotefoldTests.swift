@@ -256,6 +256,25 @@ struct DocumentStoreTests {
         await wal.markCheckpointed(documentID: docID, pageID: pageID)
         #expect(await wal.detectPendingRecoveryCandidates().isEmpty)
 
+        // Vault header persistence across VaultSessionManager instances
+        let headerURL = tmp.appendingPathComponent("vault_header.json")
+        let mgr1 = VaultSessionManager(headerStorageURL: headerURL, tempDecryptedURL: tmp.appendingPathComponent("tmp1"))
+        let created = try await mgr1.setup(passphrase: "Persist!Vault#1", kdfParams: .testFast)
+        #expect(created.recoveryWords.count == 24)
+        let mgr2 = VaultSessionManager(headerStorageURL: headerURL, tempDecryptedURL: tmp.appendingPathComponent("tmp2"))
+        #expect(await mgr2.isConfigured)
+        #expect(!(await mgr2.isUnlocked))
+        try await mgr2.unlock(passphrase: "Persist!Vault#1")
+        #expect(await mgr2.isUnlocked)
+
+        // loadAllManifests + generic JSON persistence
+        let allStore = NotepkgStore(notebooksRootURL: tmp.appendingPathComponent("books"))
+        let sampleDoc = NotefoldDocument(title: "Persisted")
+        try allStore.saveManifest(NotepkgManifest(document: sampleDoc, pages: [Page(documentID: sampleDoc.id, order: 0)]))
+        try allStore.saveJSON(["alpha", "beta"], relativePath: "pages/typed_blocks.json", docID: sampleDoc.id)
+        #expect(allStore.loadAllManifests().count == 1)
+        #expect(allStore.loadJSON([String].self, relativePath: "pages/typed_blocks.json", docID: sampleDoc.id) == ["alpha", "beta"])
+
         // Vault exclusion fence test (ST-18)
         let idx = try SearchIndexDatabase(databaseURL: tmp.appendingPathComponent("index/search_index.sqlite"))
         let publicDoc = NotefoldDocument(title: "Neuro Notes", isLockedVault: false)
@@ -302,6 +321,19 @@ struct HigherPackagesTests {
         let quiz = QuizQuestion.sampleQuestions()
         #expect(quiz[0].arithmeticVerified)
         #expect(quiz[1].arithmeticVerified)
+        #expect(UnitCalcEngine.verifyNumericAnswer(expression: "120 min -> hr", claimedValue: 2))
+        #expect(!UnitCalcEngine.verifyNumericAnswer(expression: "120 min -> hr", claimedValue: 7200))
+
+        // Deterministic seed UUIDs prevent relaunch duplication
+        let s1 = NotefoldSeedData.sampleWorkspace()
+        let s2 = NotefoldSeedData.sampleWorkspace()
+        #expect(s1.documents.map(\.id) == s2.documents.map(\.id))
+        #expect(s1.folders.map(\.id) == s2.folders.map(\.id))
+
+        // Honest SHA-256 verification rejects empty / placeholder digests
+        #expect(!LocalModelManager.verifySHA256(data: Data(), expectedHex: ""))
+        #expect(!LocalModelManager.verifySHA256(data: Data(), expectedHex: "short"))
+        #expect(LocalModelManager.verifySHA256(data: Data(), expectedHex: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"))
 
         let md = MarkdownCodec.export(title: "Test", blocks: [
             TypedBlock(kind: .callout, text: "Important rule"),

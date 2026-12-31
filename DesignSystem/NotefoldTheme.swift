@@ -23,6 +23,30 @@ public enum NFColorToken {
     public static let statusWarning = Color("statusWarning")
     public static let statusDanger = Color("statusDanger")
     public static let statusDangerOnCallout = Color("statusDangerOnCallout")
+    public static let inkOnLightPastel = Color("inkOnLightPastel")
+    public static let inkInvertedBlue = Color("inkInvertedBlue")
+    public static let stickyYellow = Color("stickyYellow")
+    public static let stickyRose = Color("stickyRose")
+    public static let nodeBlue = Color("nodeBlue")
+    public static let nodeTeal = Color("nodeTeal")
+    public static let amberAccent = Color("amberAccent")
+    public static let paperGuideLight = Color(nfHex: "#64748B", alpha: 0.28)
+    public static let paperGuideDark = Color(nfHex: "#94A3B8", alpha: 0.18)
+
+    /// Centralized quick-pen ink swatch definitions (hexes live solely in DesignSystem).
+    public static let quickInkSwatches: [String] = [
+        "#0F172A", "#1D1B4B", "#2563EB", "#0E7490", "#6D28D9", "#DC2626"
+    ]
+
+    public enum SemanticHex {
+        public static let calloutLight = "#EEF2FF"
+        public static let stickyYellow = "#FEF08A"
+        public static let stickyRose = "#FCE7F3"
+        public static let nodeBlue = "#DBEAFE"
+        public static let nodeTeal = "#CCFBF1"
+        public static let highlightYellow = "#FDE047"
+        public static let successLight = "#1E6B47"
+    }
 
     public static func folderFill(_ hue: FolderHue) -> Color {
         switch hue {
@@ -222,7 +246,7 @@ public struct PaperTemplateCanvas: View {
                         var p = Path()
                         p.move(to: CGPoint(x: x, y: 0)); p.addLine(to: CGPoint(x: x, y: size.height))
                         let major = (template == .engineeringGraph && i % 5 == 0)
-                        ctx.stroke(p, with: .color(guideColor.opacity(major ? 1.8 : 1.0)), lineWidth: major ? 1.1 : 0.6)
+                        ctx.stroke(p, with: .color(guideColor.opacity(major ? 1.0 : 0.65)), lineWidth: major ? 1.2 : 0.6)
                         x += step; i += 1
                     }
                     var y: CGFloat = 0; i = 0
@@ -230,7 +254,7 @@ public struct PaperTemplateCanvas: View {
                         var p = Path()
                         p.move(to: CGPoint(x: 0, y: y)); p.addLine(to: CGPoint(x: size.width, y: y))
                         let major = (template == .engineeringGraph && i % 5 == 0)
-                        ctx.stroke(p, with: .color(guideColor.opacity(major ? 1.8 : 1.0)), lineWidth: major ? 1.1 : 0.6)
+                        ctx.stroke(p, with: .color(guideColor.opacity(major ? 1.0 : 0.65)), lineWidth: major ? 1.2 : 0.6)
                         y += step; i += 1
                     }
                     if template == .coordinateGrid {
@@ -359,7 +383,7 @@ public struct WashiTapeStripView: View {
                         }
                         .font(.system(size: 11, weight: .bold))
                         // Always dark ink #1C1917 for guaranteed WCAG AA on colorful pastel washi tape!
-                        .foregroundStyle(Color(nfHex: "#1C1917"))
+                        .foregroundStyle(NFColorToken.inkOnLightPastel)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 4)
                         .background(Color.white.opacity(0.65), in: Capsule())

@@ -11,6 +11,7 @@ public struct TypedDocEditorView: View {
     @State private var slashQuery = ""
     @State private var selectedTone = "Academic"
     @State private var aiPrompt = ""
+    @State private var undoStackBlocks: [[TypedBlock]] = []
 
     public init(doc: NotefoldDocument, state: NotefoldAppState) {
         self.doc = doc
@@ -81,8 +82,15 @@ public struct TypedDocEditorView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ribbonButton("Heading", icon: "textformat.size") { appendBlock(TypedBlock(kind: .heading2, text: "New Section")) }
-                ribbonButton("Bold", icon: "bold") { state.showToast("Bold formatting applied.") }
-                ribbonButton("Italic", icon: "italic") { state.showToast("Italic formatting applied.") }
+                ribbonButton("Bold", icon: "bold") { toggleWrapActiveParagraph(marker: "**", label: "Bold") }
+                ribbonButton("Italic", icon: "italic") { toggleWrapActiveParagraph(marker: "*", label: "Italic") }
+                if !undoStackBlocks.isEmpty {
+                    ribbonButton("Undo", icon: "arrow.uturn.backward") {
+                        guard let prev = undoStackBlocks.popLast() else { return }
+                        state.typedBlocksByDoc[doc.id] = prev
+                        state.saveTypedBlocksAsync(docID: doc.id)
+                    }
+                }
                 ribbonButton("Checklist", icon: "checklist") { appendBlock(TypedBlock(kind: .checklist, text: "Action item")) }
                 ribbonButton("Table", icon: "tablecells") {
                     appendBlock(TypedBlock(kind: .table, tableRows: [["Column A", "Column B"], ["Value 1", "Value 2"]]))
@@ -177,8 +185,10 @@ public struct TypedDocEditorView: View {
         case .checklist:
             Button {
                 if var list = state.typedBlocksByDoc[doc.id], index < list.count {
+                    undoStackBlocks.append(list)
                     list[index].isChecked.toggle()
                     state.typedBlocksByDoc[doc.id] = list
+                    state.saveTypedBlocksAsync(docID: doc.id)
                 }
             } label: {
                 HStack(spacing: 10) {
@@ -252,6 +262,7 @@ public struct TypedDocEditorView: View {
                             list[index].calcResultText = "Error: \(error)"
                         }
                         state.typedBlocksByDoc[doc.id] = list
+                        state.saveTypedBlocksAsync(docID: doc.id)
                     }
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.white)
@@ -356,7 +367,18 @@ public struct TypedDocEditorView: View {
                     .buttonStyle(.borderedProminent)
                     .tint(NFColorToken.brandRoyalAzureFill)
                     Button("Replace") {
-                        state.showToast("Replaced paragraph (Undo available).")
+                        var list = state.typedBlocksByDoc[doc.id] ?? []
+                        undoStackBlocks.append(list)
+                        if let idx = list.firstIndex(where: { $0.kind == .paragraph && $0.text.localizedCaseInsensitiveContains(diff.original.prefix(24)) }) {
+                            list[idx].text = diff.suggested
+                        } else if let idx = list.firstIndex(where: { $0.kind == .paragraph }) {
+                            list[idx].text = diff.suggested
+                        } else {
+                            list.append(TypedBlock(kind: .paragraph, text: diff.suggested))
+                        }
+                        state.typedBlocksByDoc[doc.id] = list
+                        state.saveTypedBlocksAsync(docID: doc.id)
+                        state.showToast("Replaced paragraph (Undo available in ribbon).")
                     }
                     .buttonStyle(.bordered)
                 }
@@ -385,8 +407,28 @@ public struct TypedDocEditorView: View {
 
     private func appendBlock(_ block: TypedBlock) {
         var list = state.typedBlocksByDoc[doc.id] ?? []
+        undoStackBlocks.append(list)
         list.append(block)
         state.typedBlocksByDoc[doc.id] = list
+        state.saveTypedBlocksAsync(docID: doc.id)
+        state.flashSavedIndicator()
+    }
+
+    private func toggleWrapActiveParagraph(marker: String, label: String) {
+        var list = state.typedBlocksByDoc[doc.id] ?? []
+        guard let idx = list.lastIndex(where: { $0.kind == .paragraph }) else {
+            state.showToast("Add a paragraph block first to apply \(label).")
+            return
+        }
+        undoStackBlocks.append(list)
+        let current = list[idx].text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if current.hasPrefix(marker) && current.hasSuffix(marker) && current.count > marker.count * 2 {
+            list[idx].text = String(current.dropFirst(marker.count).dropLast(marker.count))
+        } else {
+            list[idx].text = "\(marker)\(current)\(marker)"
+        }
+        state.typedBlocksByDoc[doc.id] = list
+        state.saveTypedBlocksAsync(docID: doc.id)
         state.flashSavedIndicator()
     }
 
@@ -401,6 +443,7 @@ public struct TypedDocEditorView: View {
                 guard index < list.count else { return }
                 list[index].text = newVal
                 state.typedBlocksByDoc[doc.id] = list
+                state.saveTypedBlocksAsync(docID: doc.id)
             }
         )
     }

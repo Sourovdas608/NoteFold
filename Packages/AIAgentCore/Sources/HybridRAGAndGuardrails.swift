@@ -246,7 +246,7 @@ public struct LocalModelDescriptor: Identifiable, Codable, Sendable, Equatable {
             sizeBytes: 1_932_735_283,
             recommendedRAMGB: 8,
             license: "Apache-2.0",
-            pinnedSHA256: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            pinnedSHA256: "",
             state: .available
         ),
         LocalModelDescriptor(
@@ -257,7 +257,7 @@ public struct LocalModelDescriptor: Identifiable, Codable, Sendable, Equatable {
             sizeBytes: 2_684_354_560,
             recommendedRAMGB: 8,
             license: "Gemma Terms",
-            pinnedSHA256: "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae",
+            pinnedSHA256: "",
             state: .available
         ),
         LocalModelDescriptor(
@@ -268,7 +268,7 @@ public struct LocalModelDescriptor: Identifiable, Codable, Sendable, Equatable {
             sizeBytes: 4_294_967_296,
             recommendedRAMGB: 16,
             license: "Apache-2.0",
-            pinnedSHA256: "4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce",
+            pinnedSHA256: "",
             state: .available
         ),
     ]
@@ -276,8 +276,15 @@ public struct LocalModelDescriptor: Identifiable, Codable, Sendable, Equatable {
 
 public enum LocalModelManager {
     public static func verifySHA256(data: Data, expectedHex: String) -> Bool {
+        let clean = expectedHex.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard clean.count == 64 else { return false }
         let actual = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-        return actual.lowercased() == expectedHex.lowercased()
+        return actual == clean
+    }
+
+    public static func verifyFile(at url: URL, expectedHex: String) -> Bool {
+        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return false }
+        return verifySHA256(data: data, expectedHex: expectedHex)
     }
 
     public static func hasSufficientDiskSpace(for model: LocalModelDescriptor, freeBytes: Int64) -> Bool {

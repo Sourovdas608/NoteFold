@@ -204,7 +204,7 @@ public struct QuizQuestion: Identifiable, Codable, Sendable, Equatable {
                 sourceCitation: "2026 Planner",
                 sourcePage: 1,
                 verificationExpression: "120 min -> hr",
-                claimedNumericAnswer: 7200
+                claimedNumericAnswer: 2
             ),
             QuizQuestion(
                 prompt: "Which receptor event directly triggers CaMKII activation during LTP?",

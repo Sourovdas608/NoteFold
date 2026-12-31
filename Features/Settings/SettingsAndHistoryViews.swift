@@ -1,14 +1,23 @@
 import AIAgentCore
 import InkEngine
 import NotefoldCore
+import PDFEngine
 import SecurityKit
 import SwiftUI
+import TypedDocEngine
+#if canImport(UIKit)
+import UIKit
+#endif
+import UniformTypeIdentifiers
 
 // MARK: - Screen 13: Settings (All 8 Mandatory Sub-Sections + Local AI Model Manager)
 
 public struct SettingsView: View {
     @Bindable var state: NotefoldAppState
     @State private var selectedSection = 0
+    @State private var modelImportIndex: Int? = nil
+    @State private var showModelImporter = false
+    @State private var expectedHashInput = ""
 
     private let sections: [(Int, String, String)] = [
         (0, "Appearance & Layout", "paintbrush"),
@@ -51,6 +60,24 @@ public struct SettingsView: View {
                 .navigationTitle(sections[selectedSection].1)
         }
         .frame(minWidth: 740, minHeight: 540)
+        .fileImporter(isPresented: $showModelImporter, allowedContentTypes: [.data]) { result in
+            guard let idx = modelImportIndex, idx < state.localModels.count else { return }
+            switch result {
+            case .success(let url):
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                let hash = expectedHashInput.trimmingCharacters(in: .whitespacesAndNewlines)
+                if hash.count == 64 && LocalModelManager.verifyFile(at: url, expectedHex: hash) {
+                    state.localModels[idx].state = .verifiedInstalled
+                    state.showToast("SHA-256 verified for \(state.localModels[idx].name).")
+                } else {
+                    state.localModels[idx].state = .failedIntegrity
+                    state.showToast("Integrity check failed — supply the valid 64-char SHA-256 digest before loading weights.")
+                }
+            case .failure(let err):
+                state.showToast("Import cancelled: \(err.localizedDescription)")
+            }
+        }
     }
 
     @ViewBuilder
@@ -148,20 +175,33 @@ public struct SettingsView: View {
     }
 
     private func localModelRow(idx: Int, model: LocalModelDescriptor) -> some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(model.name).font(.system(size: 14, weight: .semibold))
-                Text("\(model.family) • \(model.quantization) • \(model.formattedSize) • \(model.recommendedRAMGB) GB RAM • \(model.license)")
-                    .font(.system(size: 11)).foregroundStyle(NFColorToken.textSecondary)
-                Text("SHA-256: \(model.pinnedSHA256.prefix(16))…")
-                    .font(.system(size: 10, design: .monospaced)).foregroundStyle(NFColorToken.statusSuccess)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(model.name).font(.system(size: 14, weight: .semibold))
+                    Text("\(model.family) • \(model.quantization) • \(model.formattedSize) • \(model.recommendedRAMGB) GB RAM • \(model.license)")
+                        .font(.system(size: 11)).foregroundStyle(NFColorToken.textSecondary)
+                    Text(model.state == .verifiedInstalled ? "SHA-256 verified on disk" : "No remote weights hosted — import local file + 64-char SHA-256")
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundStyle(model.state == .verifiedInstalled ? NFColorToken.statusSuccess : (model.state == .failedIntegrity ? NFColorToken.statusDanger : NFColorToken.statusWarning))
+                }
+                Spacer()
+                Button(model.state == .verifiedInstalled ? "Uninstall" : "Import & Verify") {
+                    if model.state == .verifiedInstalled {
+                        state.localModels[idx].state = .available
+                        state.showToast("Cleared model registration.")
+                    } else {
+                        modelImportIndex = idx
+                        showModelImporter = true
+                    }
+                }
+                .buttonStyle(.bordered)
             }
-            Spacer()
-            Button(model.state == .verifiedInstalled ? "Uninstall" : "Verify & Install") {
-                state.localModels[idx].state = model.state == .verifiedInstalled ? .available : .verifiedInstalled
-                state.showToast(model.state == .verifiedInstalled ? "Removed weights & cache." : "Verified SHA-256 manifest (excluded from iCloud backup).")
+            if model.state != .verifiedInstalled {
+                TextField("Expected 64-char SHA-256 digest", text: $expectedHashInput)
+                    .font(.system(size: 11, design: .monospaced))
+                    .textFieldStyle(.roundedBorder)
             }
-            .buttonStyle(.bordered)
         }
     }
 
@@ -170,6 +210,11 @@ public struct SettingsView: View {
         Section("E2EE Vault & Runtime Hygiene") {
             LabeledContent("Vault Status", value: state.isVaultConfigured ? (state.isVaultUnlocked ? "Unlocked" : "Locked") : "Not Configured")
             LabeledContent("Biometry", value: "\(BiometricAuthService.biometryLabel) (.biometryCurrentSet)")
+            #if DEBUG
+            LabeledContent("Argon2id Mode", value: "Debug 2 MiB (Release uses 64 MiB, t=3, p=1)")
+            #else
+            LabeledContent("Argon2id Mode", value: "Production 64 MiB, t=3, p=1")
+            #endif
             if state.isVaultUnlocked {
                 Button("Lock Vault Now (Wipe Undo & Cache)", role: .destructive) {
                     state.lockVault()
@@ -247,7 +292,7 @@ public struct VersionHistorySheetView: View {
                 }
                 HStack {
                     Button("Restore Non-Destructively") {
-                        state.showToast("Restored Revision #\(rev.revNumber) as new head state.")
+                        state.restoreHistoryRevision(rev)
                         state.showHistorySheet = false
                     }
                     .buttonStyle(.borderedProminent).tint(NFColorToken.brandRoyalAzureFill)
@@ -288,20 +333,16 @@ public struct ExportSheetView: View {
 
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                 exportOption("Flattened PDF", icon: "doc.richtext", desc: "Prints true black on white") {
-                    state.showToast("Exported Flattened PDF (watermark-free).")
-                    state.showExportSheet = false
+                    performExport(.pdf)
                 }
                 exportOption("Editable .notepkg", icon: "archivebox", desc: "Preserves strokes, layers & history") {
-                    state.showToast("Exported portable .notepkg archive.")
-                    state.showExportSheet = false
+                    performExport(.notepkg)
                 }
                 exportOption("PNG / JPEG", icon: "photo", desc: state.exifStripEnabled ? "EXIF/GPS stripped" : "Metadata retained") {
-                    state.showToast("Exported image (\(state.exifStripEnabled ? "EXIF stripped" : "raw")).")
-                    state.showExportSheet = false
+                    performExport(.png)
                 }
                 exportOption("Markdown (.md)", icon: "text.alignleft", desc: "Typed blocks & OCR text") {
-                    state.showToast("Exported Markdown document.")
-                    state.showExportSheet = false
+                    performExport(.markdown)
                 }
             }
 
@@ -309,6 +350,60 @@ public struct ExportSheetView: View {
         }
         .padding(24)
         .frame(minWidth: 520)
+    }
+
+    private enum ExportKind { case pdf, notepkg, png, markdown }
+
+    private func performExport(_ kind: ExportKind) {
+        guard let doc = state.activeDocument else {
+            state.showToast("Open a document first to export.")
+            return
+        }
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("NotefoldExports", isDirectory: true)
+        try? FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        let safeName = doc.title.replacingOccurrences(of: "/", with: "-")
+        do {
+            let outputURL: URL
+            switch kind {
+            case .pdf:
+                let source = state.pdfDataByDoc[doc.id] ?? PDFService.generateSampleTextbookPDF(title: doc.title) ?? Data()
+                let data = flattenPDF
+                    ? (try PDFService.exportFlattenedPDF(sourceData: source, annotations: state.pdfAnnotationsByDoc[doc.id] ?? []))
+                    : source
+                outputURL = tempDir.appendingPathComponent("\(safeName).pdf")
+                try data.write(to: outputURL, options: .atomic)
+            case .notepkg:
+                outputURL = try state.notepkgStore.exportBundleCopy(docID: doc.id, safeFileName: safeName, to: tempDir)
+            case .png:
+                outputURL = tempDir.appendingPathComponent("\(safeName).png")
+                #if canImport(UIKit)
+                let renderer = UIGraphicsImageRenderer(size: CGSize(width: 800, height: 1035))
+                let rawPNG = renderer.pngData { ctx in
+                    (UIColor(named: "paperDefault") ?? .systemBackground).setFill()
+                    ctx.fill(CGRect(x: 0, y: 0, width: 800, height: 1035))
+                    let attrs: [NSAttributedString.Key: Any] = [
+                        .font: UIFont.boldSystemFont(ofSize: 28),
+                        .foregroundColor: UIColor(named: "textPrimary") ?? .label,
+                    ]
+                    (doc.title as NSString).draw(at: CGPoint(x: 48, y: 48), withAttributes: attrs)
+                }
+                let finalPNG = state.exifStripEnabled ? (EXIFMetadataStripper.strip(imageData: rawPNG, format: .png) ?? rawPNG) : rawPNG
+                try finalPNG.write(to: outputURL, options: .atomic)
+                #else
+                try Data().write(to: outputURL, options: .atomic)
+                #endif
+            case .markdown:
+                let md = MarkdownCodec.export(title: doc.title, blocks: state.typedBlocksByDoc[doc.id] ?? [])
+                outputURL = tempDir.appendingPathComponent("\(safeName).md")
+                try Data(md.utf8).write(to: outputURL, options: .atomic)
+            }
+            state.lastExportedURL = outputURL
+            state.showExportSheet = false
+            state.showShareSheet = true
+            state.showToast("Exported \(outputURL.lastPathComponent).")
+        } catch {
+            state.showToast("Export failed: \(error.localizedDescription)")
+        }
     }
 
     private func exportOption(_ title: String, icon: String, desc: String, action: @escaping () -> Void) -> some View {

@@ -1,5 +1,8 @@
 import NotefoldCore
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
 
 // MARK: - Adaptive Root Shell (Breakpoints < 820pt / < 680pt, Multi-Tab Bar, Recovery Banner, Privacy Veil)
 
@@ -65,10 +68,21 @@ public struct NotefoldRootView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase != .active && state.isVaultUnlocked {
                 state.isPrivacyVeilActive = true
-            } else {
-                state.isPrivacyVeilActive = false
+            } else if phase == .active {
+                state.isPrivacyVeilActive = isAnyScreenCaptured()
+                state.consumePendingAppIntent()
             }
         }
+        #if canImport(UIKit)
+        .onReceive(NotificationCenter.default.publisher(for: UIScreen.capturedDidChangeNotification)) { _ in
+            state.isPrivacyVeilActive = isAnyScreenCaptured()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.userDidTakeScreenshotNotification)) { _ in
+            if state.isVaultUnlocked {
+                state.showToast("Screenshot detected while Vault is unlocked — protect sensitive notes.")
+            }
+        }
+        #endif
         .sheet(isPresented: $state.showNewDocSheet) { NewDocumentSheetView(state: state) }
         .sheet(isPresented: $state.showCommandPalette) { CommandPaletteSheetView(state: state) }
         .sheet(isPresented: $state.showAIConsentSheet) { AIConsentSheetView(state: state) }
@@ -78,6 +92,23 @@ public struct NotefoldRootView: View {
         .sheet(isPresented: $state.showSettingsSheet) { SettingsView(state: state) }
         .sheet(isPresented: $state.showVaultSetupSheet) { RecoveryKey24SheetView(state: state) }
         .sheet(isPresented: $state.showQuickNoteMergeSheet) { QuickNoteMergeSheetView(state: state) }
+        #if canImport(UIKit)
+        .sheet(isPresented: $state.showShareSheet) {
+            if let url = state.lastExportedURL {
+                ShareSheetView(activityItems: [url])
+            }
+        }
+        #endif
+    }
+
+    private func isAnyScreenCaptured() -> Bool {
+        #if canImport(UIKit)
+        return UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .contains { $0.screen.isCaptured }
+        #else
+        return false
+        #endif
     }
 
     private var preferredScheme: ColorScheme? {
@@ -229,7 +260,7 @@ struct HomeDashboardView: View {
                     } label: {
                         Label("Instant QuickNote", systemImage: "bolt.fill")
                             .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(Color(nfHex: "#1C1917"))
+                            .foregroundStyle(NFColorToken.inkOnLightPastel)
                             .padding(.horizontal, 18)
                             .frame(minHeight: 44)
                             .background(NFColorToken.folderFill(.amber), in: Capsule())
@@ -387,3 +418,13 @@ struct QuickNoteMergeSheetView: View {
         .frame(minWidth: 420, minHeight: 320)
     }
 }
+
+#if canImport(UIKit)
+struct ShareSheetView: UIViewControllerRepresentable {
+    let activityItems: [Any]
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: activityItems, applicationActivities: nil)
+    }
+    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
+}
+#endif

@@ -118,7 +118,7 @@ public struct UniversalSearchView: View {
                     Spacer()
                     Button("Cancel") { selectedResult = nil }
                     Button("Save Reviewed Copy") {
-                        state.showToast("Saved reviewed text copy (original ink untouched).")
+                        state.saveReviewedOCRCopy(for: item, text: reviewDraftText)
                         selectedResult = nil
                     }
                     .buttonStyle(.borderedProminent)
@@ -222,6 +222,8 @@ public struct StudyHubView: View {
                                 Button(rating.rawValue) {
                                     let updated = SpacedRepetitionScheduler.review(card: card, rating: rating)
                                     state.decks[activeDeckIndex].cards[safeIdx] = updated
+                                    state.saveWorkspaceMetaAsync()
+                                    state.syncWidgetSnapshot()
                                     showAnswer = false
                                     activeCardIndex = (safeIdx + 1) % deck.cards.count
                                     state.showToast("Scheduled (\(rating.rawValue)) → next review updated.")

@@ -9,7 +9,9 @@ struct NotefoldApp: App {
             NotefoldRootView(state: appState)
         }
         .commands {
-            CommandGroup(replacing: .newItem) {
+            // Use a dedicated CommandMenu on iPadOS so UIMenuBuilder never crashes
+            // trying to anchor to absent system placements (e.g. .sidebar / .appSettings).
+            CommandMenu("Notefold") {
                 Button("New QuickNote") {
                     appState.createInstantQuickNote()
                 }
@@ -19,8 +21,9 @@ struct NotefoldApp: App {
                     appState.showNewDocSheet = true
                 }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
-            }
-            CommandGroup(after: .sidebar) {
+
+                Divider()
+
                 Button("Command Palette") {
                     appState.showCommandPalette = true
                 }
@@ -41,12 +44,13 @@ struct NotefoldApp: App {
                     appState.isAIDrawerOpen.toggle()
                 }
                 .keyboardShortcut("j", modifiers: [.command])
-            }
-            CommandGroup(replacing: .appSettings) {
+
+                Divider()
+
                 Button("Settings…") {
                     appState.showSettingsSheet = true
                 }
-                .keyboardShortcut(",", modifiers: [.command])
+                // iPadOS 26.3 reserves Cmd+, for system Settings; avoid duplicate shortcut warning.
             }
         }
     }

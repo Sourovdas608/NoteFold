@@ -40,6 +40,7 @@ public struct LibraryWorkspaceView: View {
                 let clean = newFolderName.trimmingCharacters(in: .whitespaces)
                 if !clean.isEmpty {
                     state.folders.append(Folder(parentID: newFolderParentID, name: clean, hue: FolderHue.allCases.randomElement() ?? .indigo, icon: .folder))
+                    state.saveWorkspaceMetaAsync()
                 }
                 newFolderName = ""
             }
@@ -361,7 +362,7 @@ struct DocumentThumbnailCard: View {
                             VStack(spacing: 4) {
                                 Image(systemName: doc.type.systemImage)
                                     .font(.system(size: 26, weight: .light))
-                                    .foregroundStyle(isDarkThumb ? Color(nfHex: "#93C5FD") : NFColorToken.brandIndigo.opacity(0.65))
+                                    .foregroundStyle(isDarkThumb ? NFColorToken.inkInvertedBlue : NFColorToken.brandIndigo.opacity(0.65))
                                 if doc.isLockedVault {
                                     Label("E2EE", systemImage: "lock.fill")
                                         .font(.system(size: 10, weight: .bold))
@@ -379,14 +380,14 @@ struct DocumentThumbnailCard: View {
                         if doc.type == .pdf {
                             Text("PDF")
                                 .font(.system(size: 10, weight: .bold))
-                                .foregroundStyle(Color(nfHex: "#1C1917"))
+                                .foregroundStyle(NFColorToken.inkOnLightPastel)
                                 .padding(.horizontal, 7)
                                 .padding(.vertical, 3)
                                 .background(NFColorToken.folderFill(.coral), in: Capsule())
                         } else if doc.type == .quickNote {
                             Text("QUICK")
                                 .font(.system(size: 10, weight: .bold))
-                                .foregroundStyle(Color(nfHex: "#1C1917"))
+                                .foregroundStyle(NFColorToken.inkOnLightPastel)
                                 .padding(.horizontal, 7)
                                 .padding(.vertical, 3)
                                 .background(NFColorToken.folderFill(.amber), in: Capsule())

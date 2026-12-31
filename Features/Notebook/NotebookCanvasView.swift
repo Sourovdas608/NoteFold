@@ -44,6 +44,7 @@ public struct NotebookCanvasView: View {
                             // Low-latency ink engine (PencilKit P0-P2 or Metal 3 Phase 3 behind InkEngine protocol)
                             if let page = state.activePage {
                                 InkCanvasHostRepresentable(
+                                    docID: doc.id,
                                     pageID: page.id,
                                     state: state,
                                     isDarkInverted: isDarkInverted
@@ -56,6 +57,7 @@ public struct NotebookCanvasView: View {
                                     if var list = state.stickiesByDoc[doc.id], let idx = list.firstIndex(where: { $0.id == updated.id }) {
                                         list[idx] = updated
                                         state.stickiesByDoc[doc.id] = list
+                                        state.saveElementsAsync(docID: doc.id)
                                     }
                                 }
                                 .position(x: min(max(130, note.frame.midX), geo.size.width - 130),
@@ -68,6 +70,7 @@ public struct NotebookCanvasView: View {
                                     if var list = state.tapesByDoc[doc.id], let idx = list.firstIndex(where: { $0.id == tape.id }) {
                                         list[idx].isRevealed.toggle()
                                         state.tapesByDoc[doc.id] = list
+                                        state.saveElementsAsync(docID: doc.id)
                                     }
                                 }
                                 .position(x: min(max(160, tape.frame.midX), geo.size.width - 160),
@@ -178,6 +181,16 @@ public struct NotebookCanvasView: View {
                     .foregroundStyle(NFColorToken.textSecondary)
             }
             Spacer()
+
+            Button { state.performUndo() } label: {
+                Image(systemName: "arrow.uturn.backward").frame(width: 36, height: 38)
+            }
+            .accessibilityLabel("Undo")
+
+            Button { state.performRedo() } label: {
+                Image(systemName: "arrow.uturn.forward").frame(width: 36, height: 38)
+            }
+            .accessibilityLabel("Redo")
 
             Button { state.isAIDrawerOpen.toggle() } label: {
                 Image(systemName: "sparkles")
@@ -297,7 +310,6 @@ public struct NotebookCanvasView: View {
 
 public struct FloatingInkToolbar: View {
     @Bindable var state: NotefoldAppState
-    private let quickHexColors = ["#0F172A", "#1D1B4B", "#2563EB", "#0E7490", "#6D28D9", "#DC2626"]
 
     public init(state: NotefoldAppState) {
         self.state = state
@@ -322,8 +334,8 @@ public struct FloatingInkToolbar: View {
             NFToolIconButton(assetName: "nf_chisel_highlighter", systemName: "highlighter", label: "Smart Highlighter", isActive: state.activeCanvasTool == .ink && state.activePreset.tool == .smartHighlighter) {
                 selectTool(.smartHighlighter)
             }
-            NFToolIconButton(assetName: "nf_tape_tool", systemName: "rectangle.striped.horizontal", label: "Tape Tool", isActive: state.activeCanvasTool == .tape) {
-                state.activeCanvasTool = .tape
+            // One-shot element inserts keep the active ink/eraser tool intact instead of falling back to pen.
+            NFToolIconButton(assetName: "nf_tape_tool", systemName: "rectangle.striped.horizontal", label: "Insert Tape Strip", isActive: false) {
                 if let id = state.activeDocumentID { state.addTapeStrip(to: id) }
             }
             NFToolIconButton(assetName: "nf_freeform_lasso", systemName: "lasso", label: "Lasso Selection", isActive: state.activeCanvasTool == .lasso) {
@@ -332,8 +344,7 @@ public struct FloatingInkToolbar: View {
             NFToolIconButton(assetName: "nf_precision_eraser", systemName: "eraser", label: "Multi-Mode Eraser", isActive: state.activeCanvasTool == .eraser) {
                 state.activeCanvasTool = .eraser
             }
-            NFToolIconButton(assetName: "nf_sticky_note", systemName: "note.text", label: "Sticky Note", isActive: state.activeCanvasTool == .stickyNote) {
-                state.activeCanvasTool = .stickyNote
+            NFToolIconButton(assetName: "nf_sticky_note", systemName: "note.text", label: "Insert Sticky Note", isActive: false) {
                 if let id = state.activeDocumentID { state.addStickyNote(to: id) }
             }
 
@@ -341,7 +352,7 @@ public struct FloatingInkToolbar: View {
 
             if !isVertical {
                 HStack(spacing: 6) {
-                    ForEach(quickHexColors, id: \.self) { hex in
+                    ForEach(NFColorToken.quickInkSwatches, id: \.self) { hex in
                         Button {
                             var p = state.activePreset
                             p.colorHex = hex
@@ -511,26 +522,36 @@ struct StickyNoteCardView: View {
             HStack(spacing: 6) {
                 Image(systemName: "lightbulb.fill")
                     .font(.system(size: 12))
-                    .foregroundStyle(Color(nfHex: "#92400E"))
+                    .foregroundStyle(NFColorToken.amberAccent)
                 Text(note.title)
                     .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(Color(nfHex: "#1C1917"))
+                    .foregroundStyle(NFColorToken.inkOnLightPastel)
                 Spacer()
                 if note.isStarred {
-                    Image(systemName: "star.fill").font(.system(size: 11)).foregroundStyle(Color(nfHex: "#B45309"))
+                    Image(systemName: "star.fill").font(.system(size: 11)).foregroundStyle(NFColorToken.amberAccent)
                 }
             }
-            TextEditor(text: Binding(
-                get: { note.body },
-                set: { note.body = $0; onChange(note) }
-            ))
-            .scrollContentBackground(.hidden)
-            .font(.system(size: 12))
-            .foregroundStyle(Color(nfHex: "#1C1917"))
+            ZStack(alignment: .topLeading) {
+                if note.body.isEmpty {
+                    Text("Tap to edit sticky note…")
+                        .font(.system(size: 12))
+                        .foregroundStyle(NFColorToken.inkOnLightPastel.opacity(0.55))
+                        .padding(.top, 8)
+                        .padding(.leading, 5)
+                        .allowsHitTesting(false)
+                }
+                TextEditor(text: Binding(
+                    get: { note.body },
+                    set: { note.body = $0; onChange(note) }
+                ))
+                .scrollContentBackground(.hidden)
+                .font(.system(size: 12))
+                .foregroundStyle(NFColorToken.inkOnLightPastel)
+            }
         }
         .padding(10)
         .frame(width: note.frame.width, height: note.frame.height)
-        .background(Color(nfHex: note.colorHex), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(NFColorToken.stickyYellow, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .shadow(color: .black.opacity(0.14), radius: 8, x: 0, y: 4)
     }
 }
@@ -603,6 +624,7 @@ struct LayersPanelOverlay: View {
 // MARK: - UIKit Ink Canvas Host (Switches cleanly between PencilKit & Metal 3!)
 
 struct InkCanvasHostRepresentable: View {
+    let docID: UUID
     let pageID: UUID
     @Bindable var state: NotefoldAppState
     let isDarkInverted: Bool
@@ -612,7 +634,7 @@ struct InkCanvasHostRepresentable: View {
         if state.activeInkBackend == .metal3 {
             MetalInkCanvasHost(pageID: pageID, state: state, isDarkInverted: isDarkInverted)
         } else {
-            PencilKitCanvasHost(pageID: pageID, state: state, isDarkInverted: isDarkInverted)
+            PencilKitCanvasHost(docID: docID, pageID: pageID, state: state, isDarkInverted: isDarkInverted)
         }
         #else
         Color.clear
@@ -622,6 +644,7 @@ struct InkCanvasHostRepresentable: View {
 
 #if canImport(PencilKit) && canImport(UIKit)
 struct PencilKitCanvasHost: UIViewRepresentable {
+    let docID: UUID
     let pageID: UUID
     @Bindable var state: NotefoldAppState
     let isDarkInverted: Bool
@@ -643,6 +666,7 @@ struct PencilKitCanvasHost: UIViewRepresentable {
             preset: state.activePreset,
             eraserMode: state.eraserMode
         )
+        registerUndo(for: canvas)
         return canvas
     }
 
@@ -654,6 +678,16 @@ struct PencilKitCanvasHost: UIViewRepresentable {
             preset: state.activePreset,
             eraserMode: state.eraserMode
         )
+        registerUndo(for: canvas)
+    }
+
+    private func registerUndo(for canvas: PKCanvasView) {
+        state.registerCanvasUndoHandlers(
+            undo: { [weak canvas] in canvas?.undoManager?.undo() },
+            redo: { [weak canvas] in canvas?.undoManager?.redo() },
+            canUndo: { [weak canvas] in canvas?.undoManager?.canUndo ?? false },
+            canRedo: { [weak canvas] in canvas?.undoManager?.canRedo ?? false }
+        )
     }
 
     final class Coordinator: NSObject, PKCanvasViewDelegate {
@@ -662,10 +696,11 @@ struct PencilKitCanvasHost: UIViewRepresentable {
 
         func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
             let data = PencilKitToolFactory.serialize(drawing: canvasView.drawing)
+            let docID = parent.docID
             let pageID = parent.pageID
             Task { @MainActor in
-                parent.state.pkDataByPage[pageID] = data
-                parent.state.flashSavedIndicator()
+                parent.state.savePencilKitData(data, docID: docID, pageID: pageID)
+                parent.state.undoRevisionTick += 1
             }
         }
     }
@@ -686,8 +721,16 @@ struct MetalInkCanvasHost: UIViewRepresentable {
         view.onStrokeCommitted = { stroke in
             Task { @MainActor in
                 state.commitStroke(stroke, pageID: pageID)
+                state.undoRevisionTick += 1
             }
         }
+        view.onStrokesChanged = { strokes in
+            Task { @MainActor in
+                state.strokesByPage[pageID] = strokes
+                state.undoRevisionTick += 1
+            }
+        }
+        registerUndo(for: view)
         return view
     }
 
@@ -696,6 +739,16 @@ struct MetalInkCanvasHost: UIViewRepresentable {
         view.isDarkPaperInverted = isDarkInverted
         view.allowsFingerDrawing = state.allowsFingerDrawing
         view.batterySaverMode = state.batterySaverMode
+        registerUndo(for: view)
+    }
+
+    private func registerUndo(for view: MetalInkCanvasView) {
+        state.registerCanvasUndoHandlers(
+            undo: { [weak view] in _ = view?.undoLastStroke() },
+            redo: { [weak view] in _ = view?.redoLastStroke() },
+            canUndo: { [weak view] in view?.canUndo ?? false },
+            canRedo: { [weak view] in view?.canRedo ?? false }
+        )
     }
 }
 #endif

@@ -155,7 +155,16 @@ public enum UnitCalcEngine {
 
     public static func verifyNumericAnswer(expression: String, claimedValue: Double, tolerance: Double = 0.01) -> Bool {
         guard let eval = try? evaluate(expression) else { return false }
-        return abs(eval.result.siValue - claimedValue) <= tolerance
+        let parts = expression.components(separatedBy: "->")
+        let actualValue: Double
+        if parts.count > 1 {
+            let targetUnit = parts[1].trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let spec = unitTable[targetUnit] else { return false }
+            actualValue = eval.result.siValue / spec.factorToSI
+        } else {
+            actualValue = eval.result.siValue
+        }
+        return abs(actualValue - claimedValue) <= tolerance
     }
 
     private enum Token: Sendable {

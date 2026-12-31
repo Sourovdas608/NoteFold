@@ -11,6 +11,7 @@ public struct WhiteboardCanvasView: View {
     @State private var zoomScale: CGFloat = 0.82
     @State private var panOffset: CGSize = .zero
     @GestureState private var dragDelta: CGSize = .zero
+    @State private var undoneObjects: [WhiteboardObject] = []
 
     public init(doc: NotefoldDocument, state: NotefoldAppState) {
         self.doc = doc
@@ -91,6 +92,14 @@ public struct WhiteboardCanvasView: View {
                             }
                         }
                         Divider().frame(height: 20)
+                        Button { undoBoardObject() } label: {
+                            Image(systemName: "arrow.uturn.backward")
+                        }
+                        .accessibilityLabel("Undo whiteboard object")
+                        Button { redoBoardObject() } label: {
+                            Image(systemName: "arrow.uturn.forward")
+                        }
+                        .accessibilityLabel("Redo whiteboard object")
                         Button { state.showPenStudioPopover.toggle() } label: {
                             Image(systemName: "pencil.and.outline")
                         }
@@ -172,9 +181,28 @@ public struct WhiteboardCanvasView: View {
             worldBounds: NFRect(x: 160 + Double(n * 30), y: 260 + Double(n * 24), width: 200, height: 110),
             zIndex: 2,
             text: "New brainstorming node",
-            colorHex: "#FEF08A"
+            colorHex: NFColorToken.SemanticHex.stickyYellow
         ))
+        undoneObjects.removeAll()
         state.whiteboardObjectsByDoc[doc.id] = list
+        state.saveElementsAsync(docID: doc.id)
+        state.flashSavedIndicator()
+    }
+
+    private func undoBoardObject() {
+        guard var list = state.whiteboardObjectsByDoc[doc.id], let removed = list.popLast() else { return }
+        undoneObjects.append(removed)
+        state.whiteboardObjectsByDoc[doc.id] = list
+        state.saveElementsAsync(docID: doc.id)
+        state.flashSavedIndicator()
+    }
+
+    private func redoBoardObject() {
+        guard let restored = undoneObjects.popLast() else { return }
+        var list = state.whiteboardObjectsByDoc[doc.id] ?? []
+        list.append(restored)
+        state.whiteboardObjectsByDoc[doc.id] = list
+        state.saveElementsAsync(docID: doc.id)
         state.flashSavedIndicator()
     }
 }
@@ -192,7 +220,7 @@ struct WhiteboardObjectView: View {
             } else {
                 Text(object.text)
                     .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(Color(nfHex: "#1C1917"))
+                    .foregroundStyle(NFColorToken.inkOnLightPastel)
                 Spacer()
             }
         }
