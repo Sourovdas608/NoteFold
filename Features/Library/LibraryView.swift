@@ -9,6 +9,9 @@ public struct LibraryWorkspaceView: View {
     @State private var newFolderParentID: UUID? = nil
     @State private var showNewFolderAlert = false
     @State private var newFolderName = ""
+    @State private var renameFolderTargetID: UUID? = nil
+    @State private var showRenameFolderAlert = false
+    @State private var renameFolderName = ""
 
     public init(state: NotefoldAppState) {
         self.state = state
@@ -46,6 +49,20 @@ public struct LibraryWorkspaceView: View {
             }
             Button("Cancel", role: .cancel) { newFolderName = "" }
         }
+        .alert("Rename Folder", isPresented: $showRenameFolderAlert) {
+            TextField("Folder name", text: $renameFolderName)
+            Button("Save") {
+                if let fid = renameFolderTargetID {
+                    state.renameFolder(fid, to: renameFolderName)
+                }
+                renameFolderTargetID = nil
+                renameFolderName = ""
+            }
+            Button("Cancel", role: .cancel) {
+                renameFolderTargetID = nil
+                renameFolderName = ""
+            }
+        }
     }
 
     private var headerBar: some View {
@@ -55,7 +72,7 @@ public struct LibraryWorkspaceView: View {
                     Text(headerTitle)
                         .font(.system(size: 28, weight: .bold))
                         .foregroundStyle(NFColorToken.textPrimary)
-                    Text("\(state.filteredDocuments.count) items • Local-first workspace")
+                    Text("\(state.filteredDocuments.count) \(state.filteredDocuments.count == 1 ? "item" : "items") • Local-first workspace")
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(NFColorToken.textSecondary)
                 }
@@ -233,11 +250,25 @@ public struct LibraryWorkspaceView: View {
                 ForEach(topFolders) { folder in
                     FolderCardView(
                         folder: folder,
-                        itemCount: state.documents.filter { $0.folderID == folder.id && $0.deletedAt == nil }.count
-                    ) {
-                        state.selectedSmartCollection = nil
-                        state.selectedFolderID = folder.id
-                    }
+                        itemCount: state.documents.filter { $0.folderID == folder.id && $0.deletedAt == nil }.count,
+                        onOpen: {
+                            state.selectedSmartCollection = nil
+                            state.selectedFolderID = folder.id
+                        },
+                        onNewSubfolder: {
+                            newFolderParentID = folder.id
+                            newFolderName = ""
+                            showNewFolderAlert = true
+                        },
+                        onRename: {
+                            renameFolderTargetID = folder.id
+                            renameFolderName = folder.name
+                            showRenameFolderAlert = true
+                        },
+                        onDelete: {
+                            state.deleteFolder(folder.id)
+                        }
+                    )
                 }
             }
         }
@@ -299,41 +330,56 @@ public struct LibraryWorkspaceView: View {
 struct FolderCardView: View {
     let folder: Folder
     let itemCount: Int
-    let action: () -> Void
+    let onOpen: () -> Void
+    let onNewSubfolder: () -> Void
+    let onRename: () -> Void
+    let onDelete: () -> Void
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         let fill = NFColorToken.folderFill(folder.hue)
         let fg = NFColorToken.folderText(folder.hue)
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack {
-                    Image(systemName: folder.icon.rawValue)
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(fg)
-                        .frame(width: 34, height: 34)
-                        .background(fg.opacity(0.16), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    Spacer()
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Image(systemName: folder.icon.rawValue)
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(fg)
+                    .frame(width: 34, height: 34)
+                    .background(fg.opacity(0.16), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                Spacer()
+                Menu {
+                    Button("Open Folder", systemImage: "folder", action: onOpen)
+                    Button("New Subfolder", systemImage: "folder.badge.plus", action: onNewSubfolder)
+                    Button("Rename Folder", systemImage: "pencil", action: onRename)
+                    Divider()
+                    Button("Remove Folder", systemImage: "trash", role: .destructive, action: onDelete)
+                } label: {
                     Image(systemName: "ellipsis")
-                        .foregroundStyle(fg.opacity(0.8))
+                        .foregroundStyle(fg.opacity(0.85))
+                        .frame(width: 32, height: 32)
+                        .contentShape(Rectangle())
                 }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(folder.name)
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(fg)
-                        .lineLimit(1)
-                    Text("\(itemCount) items • Updated today")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(fg.opacity(0.86))
-                }
+                .accessibilityLabel("Folder options for \(folder.name)")
             }
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(fill, in: RoundedRectangle(cornerRadius: NFRadius.card, style: .continuous))
-            .shadow(color: colorScheme == .dark ? fill.opacity(0.32) : .black.opacity(0.08), radius: colorScheme == .dark ? 12 : 6, x: 0, y: 4)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(folder.name)
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(fg)
+                    .lineLimit(1)
+                Text("\(itemCount) \(itemCount == 1 ? "item" : "items") • Updated today")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(fg.opacity(0.86))
+            }
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Folder \(folder.name), \(itemCount) items")
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(fill, in: RoundedRectangle(cornerRadius: NFRadius.card, style: .continuous))
+        .shadow(color: colorScheme == .dark ? fill.opacity(0.32) : .black.opacity(0.08), radius: colorScheme == .dark ? 12 : 6, x: 0, y: 4)
+        .contentShape(RoundedRectangle(cornerRadius: NFRadius.card, style: .continuous))
+        .onTapGesture(perform: onOpen)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Folder \(folder.name), \(itemCount) \(itemCount == 1 ? "item" : "items")")
+        .accessibilityAddTraits(.isButton)
     }
 }
 
@@ -356,7 +402,7 @@ struct DocumentThumbnailCard: View {
         } label: {
             VStack(alignment: .leading, spacing: 10) {
                 ZStack(alignment: .topLeading) {
-                    PaperTemplateCanvas(template: doc.defaultTemplate, isDarkInverted: isDarkThumb)
+                    PaperTemplateCanvas(template: doc.defaultTemplate, isDarkInverted: isDarkThumb, showLabels: false)
                         .frame(height: 152)
                         .overlay(alignment: .center) {
                             VStack(spacing: 4) {
@@ -520,30 +566,31 @@ public struct UnifiedLibrarySidebarView: View {
             .padding(.top, 14)
             .padding(.bottom, 10)
 
-            // Primary destinations strip
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    ForEach(PrimaryDestination.allCases) { dest in
-                        let active = state.primaryDestination == dest && state.activeDocumentID == nil
-                        Button {
-                            state.activeDocumentID = nil
-                            state.primaryDestination = dest
-                        } label: {
-                            VStack(spacing: 3) {
-                                Image(systemName: dest.systemImage)
-                                    .font(.system(size: 14, weight: .medium))
-                                Text(dest.title)
-                                    .font(.system(size: 9, weight: .semibold))
-                            }
-                            .foregroundStyle(active ? .white : NFColorToken.textSecondary)
-                            .frame(width: 46, height: 42)
-                            .background(active ? NFColorToken.brandRoyalAzureFill : Color.clear, in: RoundedRectangle(cornerRadius: 10))
+            // Primary destinations strip (all 5 fit cleanly without clipping or mid-word wrap)
+            HStack(spacing: 4) {
+                ForEach(PrimaryDestination.allCases) { dest in
+                    let active = state.primaryDestination == dest && state.activeDocumentID == nil
+                    Button {
+                        state.activeDocumentID = nil
+                        state.primaryDestination = dest
+                    } label: {
+                        VStack(spacing: 3) {
+                            Image(systemName: dest.systemImage)
+                                .font(.system(size: 14, weight: .medium))
+                            Text(dest.shortTitle)
+                                .font(.system(size: 9, weight: .semibold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
                         }
-                        .buttonStyle(.plain)
+                        .foregroundStyle(active ? .white : NFColorToken.textSecondary)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(active ? NFColorToken.brandRoyalAzureFill : Color.clear, in: RoundedRectangle(cornerRadius: 10))
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(dest.title)
                 }
-                .padding(.horizontal, 10)
             }
+            .padding(.horizontal, 10)
             .padding(.bottom, 8)
 
             Divider().overlay(NFColorToken.borderSubtle)
@@ -607,11 +654,11 @@ public struct UnifiedLibrarySidebarView: View {
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(NFColorToken.textSecondary)
                     Spacer()
-                    Text("248 MB used")
+                    Text(state.formattedLocalStorageUsage)
                         .font(.system(size: 11))
                         .foregroundStyle(NFColorToken.textSecondary)
                 }
-                ProgressView(value: 0.14)
+                ProgressView(value: state.localStorageProgressFraction)
                     .tint(NFColorToken.brandRoyalAzure)
 
                 HStack {

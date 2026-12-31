@@ -194,6 +194,7 @@ public final class NotefoldAppState {
     public var isPrivacyVeilActive: Bool = false
     public var selectedDocIDsForBulk: Set<UUID> = []
     public var isMultiSelectMode: Bool = false
+    public var localStorageUsedBytes: Int64 = 0
     public var undoRevisionTick: Int = 0
     public var lastExportedURL: URL? = nil
     public var showShareSheet: Bool = false
@@ -220,6 +221,7 @@ public final class NotefoldAppState {
         loadPreferences()
 
         loadOrSeedWorkspace()
+        refreshLocalStorageUsage()
         Task { @MainActor [weak self] in
             guard let self else { return }
             self.isVaultConfigured = await self.vaultSession.isConfigured
@@ -578,17 +580,16 @@ public final class NotefoldAppState {
         folderID: UUID? = nil
     ) {
         let finalTitle = title.trimmingCharacters(in: .whitespaces).isEmpty ? "Untitled \(type.label)" : title
-        let effectiveTemplate = (type == .notebook || type == .quickNote) ? template : template
         let doc = NotefoldDocument(
             folderID: folderID ?? selectedFolderID,
             type: type,
             title: finalTitle,
             subtitle: type == .whiteboard ? "Infinite Board • New" : "1 page • Just now",
-            defaultTemplate: effectiveTemplate,
+            defaultTemplate: template,
             paperSize: type == .whiteboard ? .whiteboard : paperSize,
             coverHue: hue
         )
-        let firstPage = Page(documentID: doc.id, order: 0, size: doc.paperSize.portraitSize, template: effectiveTemplate)
+        let firstPage = Page(documentID: doc.id, order: 0, size: doc.paperSize.portraitSize, template: template)
         documents.insert(doc, at: 0)
         pagesByDoc[doc.id] = [firstPage]
         if type == .typedDoc {
@@ -868,6 +869,72 @@ public final class NotefoldAppState {
                 FileProtectionHelper.protectComplete(at: url)
             }
         }
+        refreshLocalStorageUsage()
+    }
+
+    public func refreshLocalStorageUsage() {
+        let docsRoot = notepkgStore.notebooksRootURL
+        let appSupportRoot = workspaceMetaURL.deletingLastPathComponent()
+        Task.detached(priority: .utility) {
+            let total = Self.directorySizeBytes(at: docsRoot) + Self.directorySizeBytes(at: appSupportRoot)
+            await MainActor.run { [weak self] in
+                self?.localStorageUsedBytes = total
+            }
+        }
+    }
+
+    public var formattedLocalStorageUsage: String {
+        let formatter = ByteCountFormatter()
+        formatter.allowedUnits = [.useKB, .useMB, .useGB]
+        formatter.countStyle = .file
+        return "\(formatter.string(fromByteCount: localStorageUsedBytes)) used"
+    }
+
+    public var localStorageProgressFraction: Double {
+        let softQuotaBytes = 512.0 * 1024.0 * 1024.0 // 512 MB visual workspace bar
+        return min(max(Double(localStorageUsedBytes) / softQuotaBytes, localStorageUsedBytes > 0 ? 0.02 : 0.0), 1.0)
+    }
+
+    private nonisolated static func directorySizeBytes(at url: URL) -> Int64 {
+        let fm = FileManager.default
+        guard let enumerator = fm.enumerator(at: url, includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey]) else {
+            return 0
+        }
+        var sum: Int64 = 0
+        for case let fileURL as URL in enumerator {
+            guard let vals = try? fileURL.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+                  vals.isRegularFile == true,
+                  let size = vals.fileSize else { continue }
+            sum += Int64(size)
+        }
+        return sum
+    }
+
+    public func renameFolder(_ folderID: UUID, to newName: String) {
+        let clean = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty, let idx = folders.firstIndex(where: { $0.id == folderID }) else { return }
+        folders[idx].name = clean
+        folders[idx].updatedAt = Date()
+        saveWorkspaceMetaAsync()
+        showToast("Renamed folder to \(clean).")
+    }
+
+    /// Removes the folder non-destructively — child docs become unfiled and child folders re-parent.
+    public func deleteFolder(_ folderID: UUID) {
+        guard let idx = folders.firstIndex(where: { $0.id == folderID }) else { return }
+        let parentID = folders[idx].parentID
+        let name = folders[idx].name
+        for i in folders.indices where folders[i].parentID == folderID {
+            folders[i].parentID = parentID
+        }
+        for i in documents.indices where documents[i].folderID == folderID {
+            documents[i].folderID = nil
+            persistAsync(doc: documents[i])
+        }
+        folders.remove(at: idx)
+        if selectedFolderID == folderID { selectedFolderID = nil }
+        saveWorkspaceMetaAsync()
+        showToast("Removed folder '\(name)' (documents moved to Unorganized).")
     }
 
     /// Writes strictly NON-VAULT summary data to the App Group for WidgetKit (§7.3).

@@ -341,7 +341,7 @@ struct NewDocumentSheetView: View {
                                 template = tpl
                             } label: {
                                 VStack(spacing: 4) {
-                                    PaperTemplateCanvas(template: tpl, isDarkInverted: false)
+                                    PaperTemplateCanvas(template: tpl, isDarkInverted: false, showLabels: false)
                                         .frame(width: 74, height: 92)
                                         .clipShape(RoundedRectangle(cornerRadius: 8))
                                         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(template == tpl ? NFColorToken.brandRoyalAzure : NFColorToken.borderInteractive.opacity(0.45), lineWidth: template == tpl ? 2 : 1))

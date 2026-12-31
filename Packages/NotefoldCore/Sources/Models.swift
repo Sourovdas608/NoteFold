@@ -21,6 +21,13 @@ public enum PrimaryDestination: String, CaseIterable, Codable, Sendable, Identif
         }
     }
 
+    public var shortTitle: String {
+        switch self {
+        case .whiteboards: return "Boards"
+        default: return title
+        }
+    }
+
     public var systemImage: String {
         switch self {
         case .home: return "house"

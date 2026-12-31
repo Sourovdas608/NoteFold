@@ -91,6 +91,8 @@ public struct OnboardingView: View {
                         Text(step == 2 ? "Start Writing" : "Continue")
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(.white)
+                            .fixedSize()
+                            .animation(nil, value: step)
                             .padding(.horizontal, 32)
                             .frame(minHeight: 48)
                             .background(NFColorToken.brandRoyalAzureFill, in: Capsule())
@@ -188,7 +190,7 @@ public struct OnboardingView: View {
                             state.defaultPaperTemplate = tpl
                         } label: {
                             VStack(spacing: 6) {
-                                PaperTemplateCanvas(template: tpl, isDarkInverted: state.smartPaperInversionDefault)
+                                PaperTemplateCanvas(template: tpl, isDarkInverted: state.smartPaperInversionDefault, showLabels: false)
                                     .frame(height: 68)
                                     .clipShape(RoundedRectangle(cornerRadius: 8))
                                     .overlay(

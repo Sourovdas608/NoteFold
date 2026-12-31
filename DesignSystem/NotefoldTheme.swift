@@ -196,10 +196,12 @@ public struct NFToolIconButton: View {
 public struct PaperTemplateCanvas: View {
     public let template: PaperTemplate
     public let isDarkInverted: Bool
+    public let showLabels: Bool
 
-    public init(template: PaperTemplate, isDarkInverted: Bool) {
+    public init(template: PaperTemplate, isDarkInverted: Bool, showLabels: Bool = true) {
         self.template = template
         self.isDarkInverted = isDarkInverted
+        self.showLabels = showLabels
     }
 
     public var body: some View {
@@ -322,7 +324,7 @@ public struct PaperTemplateCanvas: View {
                 }
             }
             .allowsHitTesting(false)
-            if template == .labNote {
+            if template == .labNote && showLabels {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(["OBJECTIVE", "APPARATUS & MATERIALS", "METHOD", "OBSERVATION & DATA", "CALCULATION & UNCERTAINTY", "CONCLUSION"], id: \.self) { label in
                         Text(label)

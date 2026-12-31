@@ -199,7 +199,7 @@ struct InkEngineTests {
 
         let lineShape = SmartShapeRecognizer.recognize(points: stroke.points.map { NFPoint(x: $0.x, y: $0.y) })
         if case .line = lineShape {
-            #expect(true)
+            #expect(Bool(true))
         } else {
             Issue.record("Expected straight line recognition")
         }
@@ -329,11 +329,17 @@ struct HigherPackagesTests {
         let s2 = NotefoldSeedData.sampleWorkspace()
         #expect(s1.documents.map(\.id) == s2.documents.map(\.id))
         #expect(s1.folders.map(\.id) == s2.folders.map(\.id))
+        #expect(PrimaryDestination.whiteboards.shortTitle == "Boards")
+        for doc in s1.documents {
+            #expect(doc.pageCount == (s1.pages[doc.id]?.count ?? 0))
+        }
 
-        // Honest SHA-256 verification rejects empty / placeholder digests
+        // Honest SHA-256 verification rejects empty / short / mismatched digests & accepts matching hash
         #expect(!LocalModelManager.verifySHA256(data: Data(), expectedHex: ""))
         #expect(!LocalModelManager.verifySHA256(data: Data(), expectedHex: "short"))
-        #expect(LocalModelManager.verifySHA256(data: Data(), expectedHex: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"))
+        #expect(!LocalModelManager.verifySHA256(data: Data("abc".utf8), expectedHex: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"))
+        #expect(LocalModelManager.verifySHA256(data: Data("abc".utf8), expectedHex: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"))
+        #expect(LocalModelDescriptor.catalog.allSatisfy { $0.pinnedSHA256.isEmpty })
 
         let md = MarkdownCodec.export(title: "Test", blocks: [
             TypedBlock(kind: .callout, text: "Important rule"),
@@ -369,7 +375,7 @@ struct HigherPackagesTests {
 
         let deleted = CRDTElementEnvelope(id: id, payload: "v1", tombstone: true, clock: c2)
         if case .conflict = CRDTMergeEngine.merge(local: a, remote: deleted) {
-            #expect(true)
+            #expect(Bool(true))
         } else {
             Issue.record("Expected concurrent delete vs edit conflict")
         }
