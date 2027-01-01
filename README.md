@@ -1,5 +1,6 @@
 # Notefold — Flagship iPadOS Note-Taking App (Swift 6)
 
+
 Built directly from [`docs/MASTER_NOTE_TAKING_APP_INSTRUCTIONS_v3.md`](./docs/MASTER_NOTE_TAKING_APP_INSTRUCTIONS_v3.md) and [`docs/design_system/notefold_tokens_v3.json`](./docs/design_system/notefold_tokens_v3.json).
 
 Zero third-party runtime dependencies — built entirely on Apple first-party frameworks (`SwiftUI`, `UIKit`, `PencilKit`, `Metal`, `PDFKit`, `Vision`, `AVFoundation`, `Speech`, `CryptoKit`, `Security`, `LocalAuthentication`, `CloudKit`, `StoreKit`, `WidgetKit`, `AppIntents`, `SQLite3`, `ImageIO`, `CoreText`).
