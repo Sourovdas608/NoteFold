@@ -129,7 +129,8 @@ public actor HybridRAGPipeline {
         lockedVaultIDs: Set<UUID>,
         provider: LLMProviderKind,
         aiEnabled: Bool,
-        cloudAIEnabled: Bool
+        cloudAIEnabled: Bool,
+        proxyEndpoint: URL? = nil
     ) async throws -> GroundedAnswer {
         guard aiEnabled else { throw AIError.aiDisabledByUser }
         if provider.isCloudHosted && !cloudAIEnabled {
@@ -194,18 +195,42 @@ public actor HybridRAGPipeline {
         let lowOCR = verified.contains(where: \.isLowConfidence)
         let hasMath = query.lowercased().contains("deriv") || query.lowercased().contains("solve") || query.contains("=") || query.lowercased().contains("calc")
 
-        let summaryLine = verified.first.map { "From \($0.documentTitle) (p. \($0.pageNumber)): \($0.excerpt)" } ?? ""
+        let baseBody: String
+        if let endpoint = proxyEndpoint {
+            let adapter: any LLMProvider
+            switch provider {
+            case .onDevice:
+                adapter = OnDeviceLocalAdapter()
+            case .gemini:
+                adapter = GeminiProviderAdapter(proxyBaseURL: endpoint)
+            case .claude, .openAI, .ollama, .openRouter:
+                adapter = OpenAICompatibleAdapter(kind: provider, endpoint: endpoint)
+            }
+            var streamed = ""
+            for try await chunk in adapter.streamChat(request: req) {
+                streamed += chunk.textDelta
+            }
+            baseBody = streamed.isEmpty
+                ? (verified.first.map { "From \($0.documentTitle) (p. \($0.pageNumber)): \($0.excerpt)" } ?? "")
+                : streamed
+        } else {
+            let excerpt = verified.first.map { "From \($0.documentTitle) (p. \($0.pageNumber)): \($0.excerpt)" } ?? ""
+            baseBody = provider.isCloudHosted
+                ? "Local extractive preview (no \(provider.rawValue) proxy configured — no data sent to cloud): \(excerpt)"
+                : excerpt
+        }
+
         let warningSuffix = lowOCR ? "\n\n⚠️ One or more cited passages have low OCR/HTR confidence — please verify against original ink." : ""
         let mathSuffix = hasMath ? "\n\nMath derivation note: please verify each algebraic step." : ""
 
         return GroundedAnswer(
-            text: "\(summaryLine)\(warningSuffix)\(mathSuffix)",
+            text: "\(baseBody)\(warningSuffix)\(mathSuffix)",
             citations: verified,
             hasLowConfidenceOCRWarning: lowOCR,
             containsMathVerificationNotice: hasMath,
             isHonestRefusal: false,
             piiRedactionsApplied: scrubResult.redactionCount,
-            estimatedCostUSD: req.estimatedCostUSD(provider: provider)
+            estimatedCostUSD: proxyEndpoint == nil ? 0 : req.estimatedCostUSD(provider: provider)
         )
     }
 }

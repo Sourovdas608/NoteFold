@@ -15,6 +15,7 @@ public struct PDFReaderView: View {
     @State private var selectedStamp: PDFStampKind = .approved
     @State private var outlineNodes: [PDFOutlineNode] = []
     @State private var undoneAnnotations: [PDFAnnotationRecord] = []
+    @State private var isMarkupOverlayActive = false
 
     public init(doc: NotefoldDocument, state: NotefoldAppState) {
         self.doc = doc
@@ -171,20 +172,24 @@ public struct PDFReaderView: View {
 
     private var pdfToolCapsule: some View {
         HStack(spacing: 4) {
-            NFToolIconButton(assetName: "nf_fountain_pen", systemName: "pencil.tip", label: "Pen", isActive: state.activeCanvasTool == .ink && !state.activePreset.tool.isHighlighter) {
+            NFToolIconButton(assetName: "nf_fountain_pen", systemName: "pencil.tip", label: "Pen", isActive: isMarkupOverlayActive && state.activeCanvasTool == .ink && !state.activePreset.tool.isHighlighter) {
                 state.activeCanvasTool = .ink
+                isMarkupOverlayActive = true
             }
-            NFToolIconButton(assetName: "nf_chisel_highlighter", systemName: "highlighter", label: "Highlighter", isActive: state.activeCanvasTool == .ink && state.activePreset.tool.isHighlighter) {
+            NFToolIconButton(assetName: "nf_chisel_highlighter", systemName: "highlighter", label: "Highlighter", isActive: isMarkupOverlayActive && state.activeCanvasTool == .ink && state.activePreset.tool.isHighlighter) {
                 state.activeCanvasTool = .ink
                 if let idx = state.penPresets.firstIndex(where: { $0.tool.isHighlighter }) { state.activePresetIndex = idx }
+                isMarkupOverlayActive = true
             }
-            NFToolIconButton(assetName: "nf_precision_eraser", systemName: "eraser", label: "Eraser", isActive: state.activeCanvasTool == .eraser) {
+            NFToolIconButton(assetName: "nf_precision_eraser", systemName: "eraser", label: "Eraser", isActive: isMarkupOverlayActive && state.activeCanvasTool == .eraser) {
                 state.activeCanvasTool = .eraser
+                isMarkupOverlayActive = true
             }
-            NFToolIconButton(assetName: "nf_freeform_lasso", systemName: "lasso", label: "Lasso", isActive: state.activeCanvasTool == .lasso) {
+            NFToolIconButton(assetName: "nf_freeform_lasso", systemName: "lasso", label: "Scroll / Select", isActive: !isMarkupOverlayActive) {
+                isMarkupOverlayActive = false
                 state.activeCanvasTool = .lasso
             }
-            NFToolIconButton(assetName: "nf_tape_tool", systemName: "rectangle.striped.horizontal", label: "Tape Tool", isActive: state.activeCanvasTool == .tape) {
+            NFToolIconButton(assetName: "nf_tape_tool", systemName: "rectangle.striped.horizontal", label: "Tape Tool", isActive: false) {
                 state.addTapeStrip(to: doc.id)
             }
             Menu {
@@ -289,29 +294,65 @@ public struct PDFReaderView: View {
     }
 
     private var pdfCanvasArea: some View {
-        ZStack {
-            #if canImport(PDFKit) && canImport(UIKit)
-            if let data = state.pdfDataByDoc[doc.id] {
-                PDFKitRepresentable(data: data, pageIndex: $state.activePageIndex)
-            } else {
-                PaperTemplateCanvas(template: .blank, isDarkInverted: false)
-            }
-            #else
-            PaperTemplateCanvas(template: .blank, isDarkInverted: false)
-            #endif
-
-            // Equation Washi Tape overlays
-            ForEach(state.tapesByDoc[doc.id] ?? []) { tape in
-                WashiTapeStripView(item: tape) {
-                    if var list = state.tapesByDoc[doc.id], let idx = list.firstIndex(where: { $0.id == tape.id }) {
-                        list[idx].isRevealed.toggle()
-                        state.tapesByDoc[doc.id] = list
-                        state.saveElementsAsync(docID: doc.id)
-                    }
+        GeometryReader { geo in
+            ZStack {
+                #if canImport(PDFKit) && canImport(UIKit)
+                if let data = state.pdfDataByDoc[doc.id] {
+                    PDFKitRepresentable(
+                        data: data,
+                        annotations: state.pdfAnnotationsByDoc[doc.id] ?? [],
+                        pageIndex: $state.activePageIndex
+                    )
+                } else {
+                    PaperTemplateCanvas(template: .blank, isDarkInverted: false)
                 }
-                .offset(y: 40)
+                #else
+                PaperTemplateCanvas(template: .blank, isDarkInverted: false)
+                #endif
+
+                // Freehand ink markup overlay (enabled when Pen/Highlighter/Eraser is selected)
+                if isMarkupOverlayActive {
+                    InkCanvasHostRepresentable(
+                        docID: doc.id,
+                        pageID: currentPDFPageID,
+                        state: state,
+                        isDarkInverted: false
+                    )
+                    .id(currentPDFPageID)
+                }
+
+                // Equation Washi Tape overlays positioned from stored frames (never stacked at y: 40)
+                ForEach(state.tapesByDoc[doc.id] ?? []) { tape in
+                    WashiTapeStripView(item: tape) {
+                        if var list = state.tapesByDoc[doc.id], let idx = list.firstIndex(where: { $0.id == tape.id }) {
+                            list[idx].isRevealed.toggle()
+                            state.tapesByDoc[doc.id] = list
+                            state.saveElementsAsync(docID: doc.id)
+                        }
+                    }
+                    .position(
+                        x: min(max(160, tape.frame.midX), max(160, geo.size.width - 160)),
+                        y: min(max(120, tape.frame.midY), max(120, geo.size.height - 90))
+                    )
+                }
             }
         }
+    }
+
+    private var currentPDFPageID: UUID {
+        if let list = state.pagesByDoc[doc.id], state.activePageIndex < list.count {
+            return list[state.activePageIndex].id
+        }
+        // Deterministic UUID fallback derived from docID + pageIndex so markup stays scoped per page
+        let seed = doc.id.uuid
+        let idx = UInt8(truncatingIfNeeded: state.activePageIndex)
+        let hi = UInt8(truncatingIfNeeded: state.activePageIndex >> 8)
+        return UUID(uuid: (
+            seed.0, seed.1, seed.2, seed.3,
+            seed.4, seed.5, seed.6, seed.7,
+            seed.8, seed.9, seed.10, seed.11,
+            seed.12 ^ 0x50, seed.13 ^ 0x44, seed.14 ^ hi, seed.15 ^ idx
+        ))
     }
 
     private var cornellCompanionPane: some View {
@@ -343,7 +384,10 @@ public struct PDFReaderView: View {
 #if canImport(PDFKit) && canImport(UIKit)
 struct PDFKitRepresentable: UIViewRepresentable {
     let data: Data
+    let annotations: [PDFAnnotationRecord]
     @Binding var pageIndex: Int
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeUIView(context: Context) -> PDFView {
         let view = PDFView()
@@ -353,12 +397,95 @@ struct PDFKitRepresentable: UIViewRepresentable {
         if let page = view.document?.page(at: pageIndex) {
             view.go(to: page)
         }
+        syncAnnotations(on: view.document)
+        context.coordinator.startObserving(view)
         return view
     }
 
     func updateUIView(_ view: PDFView, context: Context) {
-        if let doc = view.document, let page = doc.page(at: pageIndex), view.currentPage != page {
-            view.go(to: page)
+        context.coordinator.parent = self
+        if let doc = view.document {
+            syncAnnotations(on: doc)
+            if !context.coordinator.isUpdatingFromScroll,
+               let page = doc.page(at: pageIndex),
+               view.currentPage != page {
+                view.go(to: page)
+            }
+        }
+    }
+
+    /// Renders persisted PDFAnnotationRecord stamps/highlights strictly in PDF page-space coordinates.
+    private func syncAnnotations(on document: PDFDocument?) {
+        guard let document else { return }
+        let prefix = "notefold_sync_"
+        let targetIDs = Set(annotations.map { prefix + $0.id.uuidString })
+        for i in 0..<document.pageCount {
+            guard let page = document.page(at: i) else { continue }
+            for existing in page.annotations {
+                if let tag = existing.userName, tag.hasPrefix(prefix), !targetIDs.contains(tag) {
+                    page.removeAnnotation(existing)
+                }
+            }
+        }
+        for rec in annotations {
+            guard let page = document.page(at: rec.pageIndex) else { continue }
+            let tag = prefix + rec.id.uuidString
+            if page.annotations.contains(where: { $0.userName == tag }) { continue }
+            let bounds = CGRect(x: rec.pdfPageBounds.x, y: rec.pdfPageBounds.y, width: rec.pdfPageBounds.width, height: rec.pdfPageBounds.height)
+            let ann: PDFAnnotation
+            switch rec.kind {
+            case .stamp:
+                ann = PDFAnnotation(bounds: bounds, forType: .freeText, withProperties: nil)
+                ann.contents = rec.stampKind?.rawValue ?? rec.text
+                ann.font = .boldSystemFont(ofSize: 12)
+                ann.fontColor = UIColor(Color(nfHex: rec.colorHex))
+                ann.color = UIColor(Color(nfHex: rec.colorHex)).withAlphaComponent(0.14)
+                let border = PDFBorder()
+                border.lineWidth = 1.5
+                ann.border = border
+                ann.alignment = .center
+            case .highlight:
+                ann = PDFAnnotation(bounds: bounds, forType: .highlight, withProperties: nil)
+                ann.color = UIColor(Color(nfHex: rec.colorHex)).withAlphaComponent(0.42)
+            default:
+                ann = PDFAnnotation(bounds: bounds, forType: .text, withProperties: nil)
+                ann.contents = rec.text
+            }
+            ann.userName = tag
+            page.addAnnotation(ann)
+        }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject {
+        var parent: PDFKitRepresentable
+        var isUpdatingFromScroll = false
+        nonisolated(unsafe) private var observer: NSObjectProtocol?
+
+        init(_ parent: PDFKitRepresentable) {
+            self.parent = parent
+        }
+
+        func startObserving(_ pdfView: PDFView) {
+            if let observer { NotificationCenter.default.removeObserver(observer) }
+            observer = NotificationCenter.default.addObserver(
+                forName: .PDFViewPageChanged,
+                object: pdfView,
+                queue: .main
+            ) { [weak self, weak pdfView] _ in
+                MainActor.assumeIsolated {
+                    guard let self, let pdfView, let doc = pdfView.document, let current = pdfView.currentPage else { return }
+                    let idx = doc.index(for: current)
+                    guard idx != NSNotFound, idx != self.parent.pageIndex else { return }
+                    self.isUpdatingFromScroll = true
+                    self.parent.pageIndex = idx
+                    self.isUpdatingFromScroll = false
+                }
+            }
+        }
+
+        deinit {
+            if let observer { NotificationCenter.default.removeObserver(observer) }
         }
     }
 }

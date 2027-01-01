@@ -96,6 +96,8 @@ public enum UnitCalcError: Swift.Error, Sendable, Equatable {
     case unknownUnit(String)
     case divisionByZero
     case nonDimensionlessExponent
+    case nonEvenRootDimension(PhysicalDimension)
+    case negativeRoot
 }
 
 public enum UnitCalcEngine {
@@ -276,10 +278,25 @@ public enum UnitCalcEngine {
             case .number(let n):
                 pos += 1
                 var value = UnitValue(siValue: n)
-                // Optional attached unit identifier (e.g., `5 km`, `9.81 m/s^2`)
+                // Optional attached unit identifier (e.g., `5 km`, `9 m^2`, `1 s^2`).
+                // Bind `^` tightly to the unit so `9 m^2` means `9 * (m^2)`, not `(9 m)^2`.
                 if case .ident(let unitName) = current, let spec = UnitCalcEngine.unitTable[unitName] {
                     pos += 1
-                    value = UnitValue(siValue: n * spec.factorToSI, dimension: spec.dim)
+                    var unitDim = spec.dim
+                    var unitScale = spec.factorToSI
+                    if case .op("^") = current {
+                        pos += 1
+                        let exp = try parseUnary(steps: &steps)
+                        guard exp.dimension.isDimensionless else { throw UnitCalcError.nonDimensionlessExponent }
+                        let eInt = Int(exp.siValue.rounded())
+                        unitDim = PhysicalDimension(
+                            length: spec.dim.length * eInt,
+                            mass: spec.dim.mass * eInt,
+                            time: spec.dim.time * eInt
+                        )
+                        unitScale = pow(spec.factorToSI, exp.siValue)
+                    }
+                    value = UnitValue(siValue: n * unitScale, dimension: unitDim)
                 }
                 return value
             case .ident(let name):
@@ -295,7 +312,21 @@ public enum UnitCalcEngine {
                     guard case .rparen = current else { throw UnitCalcError.invalidSyntax("Missing ')'") }
                     pos += 1
                     switch name {
-                    case "sqrt": return UnitValue(siValue: sqrt(arg.siValue), dimension: PhysicalDimension(length: arg.dimension.length / 2, mass: arg.dimension.mass / 2, time: arg.dimension.time / 2))
+                    case "sqrt":
+                        guard arg.siValue >= 0 else { throw UnitCalcError.negativeRoot }
+                        guard arg.dimension.length % 2 == 0,
+                              arg.dimension.mass % 2 == 0,
+                              arg.dimension.time % 2 == 0 else {
+                            throw UnitCalcError.nonEvenRootDimension(arg.dimension)
+                        }
+                        return UnitValue(
+                            siValue: sqrt(arg.siValue),
+                            dimension: PhysicalDimension(
+                                length: arg.dimension.length / 2,
+                                mass: arg.dimension.mass / 2,
+                                time: arg.dimension.time / 2
+                            )
+                        )
                     case "sin": return UnitValue(siValue: sin(arg.siValue))
                     case "cos": return UnitValue(siValue: cos(arg.siValue))
                     case "tan": return UnitValue(siValue: tan(arg.siValue))

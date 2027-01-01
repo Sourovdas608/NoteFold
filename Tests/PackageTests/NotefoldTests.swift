@@ -60,6 +60,19 @@ struct SecurityKitTests {
         #expect(k1 != k3)
     }
 
+    @Test func argon2idRFC9106Section53Vector() throws {
+        let params = Argon2id.Parameters(memoryKiB: 32, iterations: 3, parallelism: 4, outputLength: 32)
+        let tag = try Argon2id.deriveKey(
+            password: Data(repeating: 0x01, count: 32),
+            salt: Data(repeating: 0x02, count: 16),
+            parameters: params,
+            secret: Data(repeating: 0x03, count: 8),
+            associatedData: Data(repeating: 0x04, count: 12)
+        )
+        let hex = tag.map { String(format: "%02x", $0) }.joined()
+        #expect(hex == "0d640df58d78766c08c037a34a8b53c9d01ef0452d75b65eb52520e96b01e659")
+    }
+
     @Test func recoveryKey24RoundTripAndChecksum() {
         let (seed, words) = RecoveryKey24.generate()
         #expect(words.count == 24)
@@ -185,6 +198,33 @@ struct InkEngineTests {
         #expect(hits.count == 9)
     }
 
+    @Test func spatialQuadTreeReinsertOverflowAndCopyOnWrite() {
+        var tree = SpatialQuadTree<String>(worldBounds: NFRect(x: 0, y: 0, width: 1000, height: 1000))
+        let movableID = UUID()
+        tree.insert(id: movableID, bounds: NFRect(x: 10, y: 10, width: 20, height: 20), item: "old")
+        tree.insert(id: movableID, bounds: NFRect(x: 800, y: 800, width: 20, height: 20), item: "new")
+        #expect(tree.count == 1)
+        #expect(tree.query(rect: NFRect(x: 0, y: 0, width: 100, height: 100)).isEmpty)
+        #expect(tree.query(rect: NFRect(x: 790, y: 790, width: 40, height: 40)).first?.item == "new")
+
+        // Subdivision redistribution: insert > 16 items into one quadrant
+        for i in 0..<25 {
+            tree.insert(id: UUID(), bounds: NFRect(x: Double(i * 10), y: 200, width: 8, height: 8), item: "s\(i)")
+        }
+        #expect(tree.query(rect: NFRect(x: 0, y: 190, width: 300, height: 40)).count == 25)
+
+        // Out-of-bounds item goes to overflow rather than being silently dropped
+        let oobID = UUID()
+        tree.insert(id: oobID, bounds: NFRect(x: 5000, y: 5000, width: 10, height: 10), item: "overflow")
+        #expect(tree.query(rect: NFRect(x: 4990, y: 4990, width: 40, height: 40)).count == 1)
+
+        // Copy-on-Write value semantics
+        var copy = tree
+        copy.remove(id: oobID)
+        #expect(copy.query(rect: NFRect(x: 4990, y: 4990, width: 40, height: 40)).isEmpty)
+        #expect(tree.query(rect: NFRect(x: 4990, y: 4990, width: 40, height: 40)).count == 1)
+    }
+
     @Test func binaryStrokeRoundTripAndShapeRecognition() throws {
         let stroke = VectorStroke(tool: .fountain, color: .inkRoyalBlue, baseWidth: 2.5, points: [
             StrokeSample(x: 0, y: 0, timestamp: 0),
@@ -256,7 +296,13 @@ struct DocumentStoreTests {
         await wal.markCheckpointed(documentID: docID, pageID: pageID)
         #expect(await wal.detectPendingRecoveryCandidates().isEmpty)
 
-        // Vault header persistence across VaultSessionManager instances
+        // PencilKit WAL append + checkpoint round-trip
+        _ = try await wal.appendPencilKit(documentID: docID, documentTitle: "PK Test", pageID: pageID, pageIndex: 0, pkData: Data([1, 2, 3, 4]))
+        #expect(await wal.detectPendingRecoveryCandidates().count == 1)
+        await wal.markCheckpointed(documentID: docID, pageID: pageID)
+        #expect(await wal.detectPendingRecoveryCandidates().isEmpty)
+
+        // Vault header persistence + biometric guard (must never unlock without enrolled Keychain DEK)
         let headerURL = tmp.appendingPathComponent("vault_header.json")
         let mgr1 = VaultSessionManager(headerStorageURL: headerURL, tempDecryptedURL: tmp.appendingPathComponent("tmp1"))
         let created = try await mgr1.setup(passphrase: "Persist!Vault#1", kdfParams: .testFast)
@@ -264,29 +310,50 @@ struct DocumentStoreTests {
         let mgr2 = VaultSessionManager(headerStorageURL: headerURL, tempDecryptedURL: tmp.appendingPathComponent("tmp2"))
         #expect(await mgr2.isConfigured)
         #expect(!(await mgr2.isUnlocked))
+        do {
+            try await mgr2.unlockWithBiometricKey(context: nil)
+            Issue.record("Expected unlockWithBiometricKey to throw when no biometric DEK is enrolled")
+        } catch {
+            #expect(!(await mgr2.isUnlocked))
+        }
         try await mgr2.unlock(passphrase: "Persist!Vault#1")
         #expect(await mgr2.isUnlocked)
 
-        // loadAllManifests + generic JSON persistence
-        let allStore = NotepkgStore(notebooksRootURL: tmp.appendingPathComponent("books"))
+        // loadAllManifests + generic JSON persistence + symlink-safe backup + deleteBundle
+        let realBooks = tmp.appendingPathComponent("real_books")
+        let symBooks = tmp.appendingPathComponent("sym_books")
+        try FileManager.default.createDirectory(at: realBooks, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: symBooks, withDestinationURL: realBooks)
+        let allStore = NotepkgStore(notebooksRootURL: symBooks)
         let sampleDoc = NotefoldDocument(title: "Persisted")
         try allStore.saveManifest(NotepkgManifest(document: sampleDoc, pages: [Page(documentID: sampleDoc.id, order: 0)]))
         try allStore.saveJSON(["alpha", "beta"], relativePath: "pages/typed_blocks.json", docID: sampleDoc.id)
         #expect(allStore.loadAllManifests().count == 1)
         #expect(allStore.loadJSON([String].self, relativePath: "pages/typed_blocks.json", docID: sampleDoc.id) == ["alpha", "beta"])
 
-        // Vault exclusion fence test (ST-18)
+        let backupDir = tmp.appendingPathComponent("backup_snap")
+        let backupManifest = try allStore.createBackupSnapshot(to: backupDir)
+        #expect(backupManifest.documentCount == 1)
+        let verified = try allStore.verifyBackup(at: backupDir)
+        #expect(verified.fileChecksums == backupManifest.fileChecksums)
+
+        try allStore.deleteBundle(docID: sampleDoc.id)
+        #expect(allStore.loadAllManifests().isEmpty)
+
+        // Vault exclusion fence + honest cipher label + transactional overwrite test (ST-18)
         let idx = try SearchIndexDatabase(databaseURL: tmp.appendingPathComponent("index/search_index.sqlite"))
+        #expect(await idx.encryptionDescription.contains("not yet linked"))
         let publicDoc = NotefoldDocument(title: "Neuro Notes", isLockedVault: false)
         let vaultDoc = NotefoldDocument(title: "Secret Diary", isLockedVault: true)
         try await idx.upsertChunk(chunkID: "pub1", document: publicDoc, pageIndex: 0, body: "NMDA receptor LTP pathway", sourceType: .typed)
+        try await idx.upsertChunk(chunkID: "pub1", document: publicDoc, pageIndex: 0, body: "NMDA synaptic plasticity updated", sourceType: .typed)
         try await idx.upsertChunk(chunkID: "sec1", document: vaultDoc, pageIndex: 0, body: "SECRET_CANARY_TOKEN_99", sourceType: .typed)
 
         #expect(await idx.containsDocument(publicDoc.id))
         #expect(!(await idx.containsDocument(vaultDoc.id)))
         let hits = await idx.search(query: "SECRET_CANARY_TOKEN_99")
         #expect(hits.isEmpty)
-        let pubHits = await idx.search(query: "NMDA")
+        let pubHits = await idx.search(query: "plasticity")
         #expect(pubHits.count == 1)
     }
 }
@@ -317,6 +384,15 @@ struct HigherPackagesTests {
         #expect(throws: UnitCalcError.incompatibleDimensions(lhs: .kilogram, rhs: .meter)) {
             _ = try UnitCalcEngine.evaluate("5 kg + 2 m")
         }
+        #expect(throws: UnitCalcError.nonEvenRootDimension(.meter)) {
+            _ = try UnitCalcEngine.evaluate("sqrt(4 m)")
+        }
+        #expect(throws: UnitCalcError.negativeRoot) {
+            _ = try UnitCalcEngine.evaluate("sqrt(-4)")
+        }
+        let side = try UnitCalcEngine.evaluate("sqrt(9 m^2)")
+        #expect(abs(side.result.siValue - 3.0) < 1e-6)
+        #expect(side.result.dimension == .meter)
 
         let quiz = QuizQuestion.sampleQuestions()
         #expect(quiz[0].arithmeticVerified)
@@ -351,7 +427,7 @@ struct HigherPackagesTests {
         #expect(ScriptDirectionHelper.containsRTL("مرحبا"))
     }
 
-    @Test func aiEvalGatesAndStoreFalseEnforcement() {
+    @Test func aiEvalGatesAndStoreFalseEnforcement() throws {
         let summary = AIEvalHarness.runDeterministicSecurityAndGroundingSuite()
         #expect(summary.meetsReleaseGates)
         #expect(summary.vaultExclusionPassRate == 1.0)
@@ -361,6 +437,10 @@ struct HigherPackagesTests {
 
         let req = LLMChatRequest(modelID: "gemini-3.8-flash", messages: [LLMChatMessage(role: .user, content: "test")], store: true, allowCloudTransport: true)
         #expect(req.store == false)
+        let body = try GeminiProviderAdapter().buildJSONRequestBody(for: req)
+        let parsed = try JSONSerialization.jsonObject(with: body) as? [String: Any]
+        #expect(parsed?["store"] as? Bool == false)
+        #expect(parsed?["background"] as? Bool == false)
     }
 
     @Test func crdtCommutativeIdempotentAndConflictBranch() {

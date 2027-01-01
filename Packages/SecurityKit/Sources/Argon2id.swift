@@ -30,7 +30,9 @@ public enum Argon2id {
     public static func deriveKey(
         password: Data,
         salt: Data,
-        parameters: Parameters = .interactive
+        parameters: Parameters = .interactive,
+        secret: Data = Data(),
+        associatedData: Data = Data()
     ) throws -> Data {
         guard !password.isEmpty else { throw Error.emptyPassword }
         guard salt.count >= 8 else { throw Error.invalidParameters }
@@ -42,7 +44,7 @@ public enum Argon2id {
         let q = mPrime / p // blocks per lane
         let segmentLen = q / 4
 
-        // H0 = BLAKE2b-512(p, T, m, t, v=0x13, y=2(Argon2id), |P|, P, |S|, S, |K|=0, |X|=0)
+        // H0 = BLAKE2b-512(p, T, m, t, v=0x13, y=2(Argon2id), |P|, P, |S|, S, |K|, K, |X|, X)
         var h0Input = Data()
         func appendLE32(_ v: Int) {
             var le = UInt32(v).littleEndian
@@ -50,7 +52,7 @@ public enum Argon2id {
         }
         appendLE32(p)
         appendLE32(tagLen)
-        appendLE32(mPrime)
+        appendLE32(parameters.memoryKiB)
         appendLE32(t)
         appendLE32(0x13) // version 1.3
         appendLE32(2)    // Argon2id
@@ -58,8 +60,10 @@ public enum Argon2id {
         h0Input.append(password)
         appendLE32(salt.count)
         h0Input.append(salt)
-        appendLE32(0)    // secret length
-        appendLE32(0)    // associated data length
+        appendLE32(secret.count)
+        if !secret.isEmpty { h0Input.append(secret) }
+        appendLE32(associatedData.count)
+        if !associatedData.isEmpty { h0Input.append(associatedData) }
 
         let h0 = BLAKE2b.hash(data: h0Input, outputLength: 64)
 

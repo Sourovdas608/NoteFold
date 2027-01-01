@@ -12,6 +12,8 @@ public struct TypedDocEditorView: View {
     @State private var selectedTone = "Academic"
     @State private var aiPrompt = ""
     @State private var undoStackBlocks: [[TypedBlock]] = []
+    @State private var selectedParagraphIndex: Int? = nil
+    @State private var activeSketchBlockID: UUID? = nil
 
     public init(doc: NotefoldDocument, state: NotefoldAppState) {
         self.doc = doc
@@ -107,12 +109,21 @@ public struct TypedDocEditorView: View {
                 Divider().frame(height: 22)
                 Button {
                     state.isAIDrawerOpen.toggle()
-                    if state.aiDraftRewrite == nil {
-                        state.aiDraftRewrite = (
-                            original: "This report models a spherical actuator joint and checks peak torque.",
-                            suggested: "This report formulates a dynamic model of the spherical actuator joint and deterministically verifies peak torque with explicit SI unit tracking.",
-                            tone: selectedTone
-                        )
+                    if state.isAIDrawerOpen {
+                        let blocks = state.typedBlocksByDoc[doc.id] ?? []
+                        let targetIdx = selectedParagraphIndex.flatMap { $0 < blocks.count && blocks[$0].kind == .paragraph ? $0 : nil }
+                            ?? blocks.firstIndex(where: { $0.kind == .paragraph })
+                        selectedParagraphIndex = targetIdx
+                        if let idx = targetIdx {
+                            let src = blocks[idx].text
+                            state.aiDraftRewrite = (
+                                original: src,
+                                suggested: suggestedRewrite(for: src, tone: selectedTone),
+                                tone: selectedTone
+                            )
+                        } else {
+                            state.aiDraftRewrite = nil
+                        }
                     }
                 } label: {
                     Label("AI Assist", systemImage: "sparkles")
@@ -166,49 +177,58 @@ public struct TypedDocEditorView: View {
                 .foregroundStyle(NFColorToken.textPrimary)
                 .frame(minHeight: 56)
                 .environment(\.layoutDirection, ScriptDirectionHelper.containsRTL(block.text) ? .rightToLeft : .leftToRight)
+                .onTapGesture { selectedParagraphIndex = index }
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8)
+                        .strokeBorder(selectedParagraphIndex == index && state.isAIDrawerOpen ? NFColorToken.accentVioletText.opacity(0.6) : Color.clear, lineWidth: 1)
+                )
         case .callout:
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {
                     Image(systemName: "info.circle.fill").foregroundStyle(NFColorToken.brandRoyalAzure)
-                    Text(block.calloutTitle)
+                    TextField("Callout title", text: blockCalloutTitleBinding(index))
                         .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(NFColorToken.brandIndigo)
                 }
-                Text(block.text)
+                TextEditor(text: blockTextBinding(index))
+                    .scrollContentBackground(.hidden)
                     .font(.system(size: 14))
                     .foregroundStyle(NFColorToken.textPrimary)
+                    .frame(minHeight: 44)
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(NFColorToken.calloutSurface, in: RoundedRectangle(cornerRadius: NFRadius.chip))
             .overlay(RoundedRectangle(cornerRadius: NFRadius.chip).strokeBorder(NFColorToken.brandRoyalAzure.opacity(0.3), lineWidth: 1))
         case .checklist:
-            Button {
-                if var list = state.typedBlocksByDoc[doc.id], index < list.count {
-                    undoStackBlocks.append(list)
-                    list[index].isChecked.toggle()
-                    state.typedBlocksByDoc[doc.id] = list
-                    state.saveTypedBlocksAsync(docID: doc.id)
-                }
-            } label: {
-                HStack(spacing: 10) {
+            HStack(spacing: 10) {
+                Button {
+                    if var list = state.typedBlocksByDoc[doc.id], index < list.count {
+                        undoStackBlocks.append(list)
+                        list[index].isChecked.toggle()
+                        state.typedBlocksByDoc[doc.id] = list
+                        state.saveTypedBlocksAsync(docID: doc.id)
+                    }
+                } label: {
                     Image(systemName: block.isChecked ? "checkmark.square.fill" : "square")
                         .foregroundStyle(block.isChecked ? NFColorToken.statusSuccess : NFColorToken.borderInteractive)
-                    Text(block.text)
-                        .strikethrough(block.isChecked)
-                        .font(.system(size: 14))
-                        .foregroundStyle(block.isChecked ? NFColorToken.textSecondary : NFColorToken.textPrimary)
                 }
+                .buttonStyle(.plain)
+                TextField("Task item", text: blockTextBinding(index))
+                    .strikethrough(block.isChecked)
+                    .font(.system(size: 14))
+                    .foregroundStyle(block.isChecked ? NFColorToken.textSecondary : NFColorToken.textPrimary)
+                    .textFieldStyle(.plain)
             }
-            .buttonStyle(.plain)
         case .table:
             VStack(spacing: 0) {
                 ForEach(Array(block.tableRows.enumerated()), id: \.offset) { rIdx, row in
                     HStack(spacing: 0) {
-                        ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
-                            Text(cell)
+                        ForEach(Array(row.enumerated()), id: \.offset) { cIdx, _ in
+                            TextField("Cell", text: tableCellBinding(blockIndex: index, row: rIdx, col: cIdx))
                                 .font(.system(size: 13, weight: rIdx == 0 ? .semibold : .regular))
                                 .foregroundStyle(NFColorToken.textPrimary)
+                                .textFieldStyle(.plain)
                                 .padding(.horizontal, 14)
                                 .padding(.vertical, 10)
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -227,11 +247,16 @@ public struct TypedDocEditorView: View {
                     Spacer()
                     Text("LTR isolated").font(.system(size: 10)).foregroundStyle(NFColorToken.textSecondary)
                 }
+                TextField("LaTeX source", text: blockTextBinding(index))
+                    .font(.system(size: 12, design: .monospaced))
+                    .foregroundStyle(NFColorToken.textSecondary)
+                    .textFieldStyle(.plain)
+                    .environment(\.layoutDirection, .leftToRight)
                 Text(block.text)
                     .font(.system(size: 16, design: .serif))
                     .foregroundStyle(NFColorToken.textPrimary)
                     .frame(maxWidth: .infinity, alignment: .center)
-                    .padding(.vertical, 8)
+                    .padding(.vertical, 6)
             }
             .padding(14)
             .background(NFColorToken.surfaceCanvas, in: RoundedRectangle(cornerRadius: NFRadius.chip))
@@ -276,12 +301,30 @@ public struct TypedDocEditorView: View {
             .overlay(RoundedRectangle(cornerRadius: NFRadius.chip).strokeBorder(NFColorToken.borderInteractive.opacity(0.55), lineWidth: 1))
         case .inlineSketch:
             VStack(alignment: .leading, spacing: 6) {
-                Label("Inline Sketch Block — \(block.text)", systemImage: "scribble")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(NFColorToken.textSecondary)
-                PaperTemplateCanvas(template: .dotted, isDarkInverted: false)
-                    .frame(height: 120)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                HStack {
+                    Label("Inline Sketch Block — \(block.text)", systemImage: "scribble")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(NFColorToken.textSecondary)
+                    Spacer()
+                    Button(activeSketchBlockID == block.id ? "Done" : "Draw") {
+                        activeSketchBlockID = (activeSketchBlockID == block.id) ? nil : block.id
+                    }
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(NFColorToken.brandRoyalAzure)
+                }
+                ZStack {
+                    PaperTemplateCanvas(template: .dotted, isDarkInverted: false)
+                    InkCanvasHostRepresentable(
+                        docID: doc.id,
+                        pageID: block.id,
+                        state: state,
+                        isDarkInverted: false
+                    )
+                    .id(block.id)
+                    .allowsHitTesting(activeSketchBlockID == block.id)
+                }
+                .frame(height: 160)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
             }
             .padding(10)
             .background(NFColorToken.surfaceCanvas, in: RoundedRectangle(cornerRadius: NFRadius.chip))
@@ -339,12 +382,21 @@ public struct TypedDocEditorView: View {
 
             HStack(spacing: 6) {
                 ForEach(["Academic", "Concise", "Formal"], id: \.self) { tone in
-                    Button(tone) { selectedTone = tone }
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(selectedTone == tone ? .white : NFColorToken.textPrimary)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(selectedTone == tone ? NFColorToken.brandRoyalAzureFill : NFColorToken.surfaceCanvas, in: Capsule())
+                    Button(tone) {
+                        selectedTone = tone
+                        if let existing = state.aiDraftRewrite {
+                            state.aiDraftRewrite = (
+                                original: existing.original,
+                                suggested: suggestedRewrite(for: existing.original, tone: tone),
+                                tone: tone
+                            )
+                        }
+                    }
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(selectedTone == tone ? .white : NFColorToken.textPrimary)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(selectedTone == tone ? NFColorToken.brandRoyalAzureFill : NFColorToken.surfaceCanvas, in: Capsule())
                 }
             }
 
@@ -368,17 +420,15 @@ public struct TypedDocEditorView: View {
                     .tint(NFColorToken.brandRoyalAzureFill)
                     Button("Replace") {
                         var list = state.typedBlocksByDoc[doc.id] ?? []
-                        undoStackBlocks.append(list)
-                        if let idx = list.firstIndex(where: { $0.kind == .paragraph && $0.text.localizedCaseInsensitiveContains(diff.original.prefix(24)) }) {
-                            list[idx].text = diff.suggested
-                        } else if let idx = list.firstIndex(where: { $0.kind == .paragraph }) {
-                            list[idx].text = diff.suggested
-                        } else {
-                            list.append(TypedBlock(kind: .paragraph, text: diff.suggested))
+                        guard let idx = selectedParagraphIndex, idx < list.count, list[idx].kind == .paragraph else {
+                            state.showToast("Tap a paragraph block first to target replacement.")
+                            return
                         }
+                        undoStackBlocks.append(list)
+                        list[idx].text = diff.suggested
                         state.typedBlocksByDoc[doc.id] = list
                         state.saveTypedBlocksAsync(docID: doc.id)
-                        state.showToast("Replaced paragraph (Undo available in ribbon).")
+                        state.showToast("Replaced selected paragraph (Undo available in ribbon).")
                     }
                     .buttonStyle(.bordered)
                 }
@@ -441,10 +491,69 @@ public struct TypedDocEditorView: View {
             set: { newVal in
                 var list = state.typedBlocksByDoc[doc.id] ?? []
                 guard index < list.count else { return }
+                let trimmed = newVal.trimmingCharacters(in: .whitespaces)
+                if list[index].kind == .paragraph && (trimmed == "/" || newVal.hasSuffix("\n/")) {
+                    showSlashMenu = true
+                    slashQuery = ""
+                }
                 list[index].text = newVal
                 state.typedBlocksByDoc[doc.id] = list
                 state.saveTypedBlocksAsync(docID: doc.id)
             }
         )
+    }
+
+    private func blockCalloutTitleBinding(_ index: Int) -> Binding<String> {
+        Binding(
+            get: {
+                let list = state.typedBlocksByDoc[doc.id] ?? []
+                return index < list.count ? list[index].calloutTitle : ""
+            },
+            set: { newVal in
+                var list = state.typedBlocksByDoc[doc.id] ?? []
+                guard index < list.count else { return }
+                list[index].calloutTitle = newVal
+                state.typedBlocksByDoc[doc.id] = list
+                state.saveTypedBlocksAsync(docID: doc.id)
+            }
+        )
+    }
+
+    private func tableCellBinding(blockIndex: Int, row: Int, col: Int) -> Binding<String> {
+        Binding(
+            get: {
+                let list = state.typedBlocksByDoc[doc.id] ?? []
+                guard blockIndex < list.count,
+                      row < list[blockIndex].tableRows.count,
+                      col < list[blockIndex].tableRows[row].count else { return "" }
+                return list[blockIndex].tableRows[row][col]
+            },
+            set: { newVal in
+                var list = state.typedBlocksByDoc[doc.id] ?? []
+                guard blockIndex < list.count,
+                      row < list[blockIndex].tableRows.count,
+                      col < list[blockIndex].tableRows[row].count else { return }
+                list[blockIndex].tableRows[row][col] = newVal
+                state.typedBlocksByDoc[doc.id] = list
+                state.saveTypedBlocksAsync(docID: doc.id)
+            }
+        )
+    }
+
+    private func suggestedRewrite(for original: String, tone: String) -> String {
+        let clean = original.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return "" }
+        switch tone {
+        case "Concise":
+            let words = clean.split(separator: " ")
+            return words.count > 16 ? words.prefix(16).joined(separator: " ") + "." : clean
+        case "Formal":
+            return clean
+                .replacingOccurrences(of: "checks", with: "verifies")
+                .replacingOccurrences(of: "can't", with: "cannot")
+                .replacingOccurrences(of: "don't", with: "do not")
+        default:
+            return "\(clean) (Drafted locally in \(tone) tone — enable a live AI proxy in Settings for full LLM rewrites.)"
+        }
     }
 }

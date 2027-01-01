@@ -156,18 +156,72 @@ public struct GeminiProviderAdapter: LLMProvider {
         ]
     }
 
+    public func buildJSONRequestBody(for request: LLMChatRequest) throws -> Data {
+        _ = try buildTransportPayload(for: request)
+        let body: [String: Any] = [
+            "model": request.modelID,
+            "store": false,
+            "background": false,
+            "temperature": request.temperature,
+            "max_output_tokens": request.maxOutputTokens,
+            "messages": request.messages.map { ["role": $0.role.rawValue, "content": $0.content] },
+        ]
+        return try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
+    }
+
     public func streamChat(request: LLMChatRequest) -> AsyncThrowingStream<LLMStreamChunk, Error> {
         AsyncThrowingStream { continuation in
-            do {
-                _ = try buildTransportPayload(for: request)
-                // Demo / offline-safe stub when no live proxy URL is configured.
-                let reply = "Based on the selected page context (Gemini \(request.modelID), store=false): review the highlighted principle and verify the derivation steps carefully — please verify."
-                continuation.yield(LLMStreamChunk(textDelta: reply, isFinal: true))
-                continuation.finish()
-            } catch {
-                continuation.finish(throwing: error)
+            Task {
+                do {
+                    let bodyData = try buildJSONRequestBody(for: request)
+                    guard let baseURL = proxyBaseURL else {
+                        let reply = "Offline preview (Gemini \(request.modelID), store=false enforced): no live HTTPS proxy endpoint is configured in Settings → AI & Privacy."
+                        continuation.yield(LLMStreamChunk(textDelta: reply, isFinal: true))
+                        continuation.finish()
+                        return
+                    }
+                    guard baseURL.scheme?.lowercased() == "https", baseURL.host != nil else {
+                        throw AIError.networkError("Cloud proxy URL must use HTTPS.")
+                    }
+                    var urlReq = URLRequest(url: baseURL)
+                    urlReq.httpMethod = "POST"
+                    urlReq.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                    if let keyData = try? KeychainStore.load(account: "ai_byok_gemini_v1"),
+                       let token = String(data: keyData, encoding: .utf8), !token.isEmpty {
+                        urlReq.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+                    }
+                    urlReq.httpBody = bodyData
+                    let (data, response) = try await URLSession.shared.data(for: urlReq)
+                    guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+                        let status = (response as? HTTPURLResponse)?.statusCode ?? -1
+                        throw AIError.networkError("Proxy returned HTTP \(status).")
+                    }
+                    let text = Self.extractReplyText(from: data) ?? "Received empty response from proxy."
+                    continuation.yield(LLMStreamChunk(textDelta: text, isFinal: true))
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
             }
         }
+    }
+
+    private static func extractReplyText(from data: Data) -> String? {
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        if let t = obj["output_text"] as? String { return t }
+        if let t = obj["text"] as? String { return t }
+        if let candidates = obj["candidates"] as? [[String: Any]],
+           let content = candidates.first?["content"] as? [String: Any],
+           let parts = content["parts"] as? [[String: Any]],
+           let text = parts.first?["text"] as? String {
+            return text
+        }
+        if let choices = obj["choices"] as? [[String: Any]],
+           let msg = choices.first?["message"] as? [String: Any],
+           let content = msg["content"] as? String {
+            return content
+        }
+        return nil
     }
 }
 
@@ -215,12 +269,52 @@ public struct OpenAICompatibleAdapter: LLMProvider {
 
     public func streamChat(request: LLMChatRequest) -> AsyncThrowingStream<LLMStreamChunk, Error> {
         AsyncThrowingStream { continuation in
-            do {
-                _ = try buildTransportPayload(for: request)
-                continuation.yield(LLMStreamChunk(textDelta: "Summary prepared via \(providerKind.rawValue) adapter. Configure an authenticated proxy or BYOK key in Settings → AI & Privacy for live streaming.", isFinal: true))
-                continuation.finish()
-            } catch {
-                continuation.finish(throwing: error)
+            Task {
+                do {
+                    _ = try buildTransportPayload(for: request)
+                    guard let url = endpoint else {
+                        continuation.yield(LLMStreamChunk(textDelta: "Offline preview via \(providerKind.rawValue) adapter. Configure an authenticated proxy or BYOK key in Settings → AI & Privacy for live streaming.", isFinal: true))
+                        continuation.finish()
+                        return
+                    }
+                    let scheme = url.scheme?.lowercased() ?? ""
+                    let isLoopback = url.host == "127.0.0.1" || url.host == "localhost"
+                    guard scheme == "https" || (!providerKind.isCloudHosted && isLoopback && scheme == "http") else {
+                        throw AIError.networkError("Cloud endpoint must use HTTPS (HTTP allowed only for loopback Ollama).")
+                    }
+                    let body: [String: Any] = [
+                        "model": request.modelID,
+                        "store": false,
+                        "temperature": request.temperature,
+                        "max_tokens": request.maxOutputTokens,
+                        "messages": request.messages.map { ["role": $0.role.rawValue, "content": $0.content] },
+                    ]
+                    var urlReq = URLRequest(url: url)
+                    urlReq.httpMethod = "POST"
+                    urlReq.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                    let keyAccount = "ai_byok_\(providerKind.rawValue.lowercased())_v1"
+                    if let keyData = try? KeychainStore.load(account: keyAccount),
+                       let token = String(data: keyData, encoding: .utf8), !token.isEmpty {
+                        urlReq.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+                    }
+                    urlReq.httpBody = try JSONSerialization.data(withJSONObject: body)
+                    let (data, response) = try await URLSession.shared.data(for: urlReq)
+                    guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+                        let status = (response as? HTTPURLResponse)?.statusCode ?? -1
+                        throw AIError.networkError("Endpoint returned HTTP \(status).")
+                    }
+                    if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                       let choices = obj["choices"] as? [[String: Any]],
+                       let msg = choices.first?["message"] as? [String: Any],
+                       let content = msg["content"] as? String {
+                        continuation.yield(LLMStreamChunk(textDelta: content, isFinal: true))
+                    } else {
+                        continuation.yield(LLMStreamChunk(textDelta: "Received unrecognized response format from \(providerKind.rawValue) endpoint.", isFinal: true))
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
             }
         }
     }

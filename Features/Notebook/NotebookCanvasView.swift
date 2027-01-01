@@ -49,6 +49,7 @@ public struct NotebookCanvasView: View {
                                     state: state,
                                     isDarkInverted: isDarkInverted
                                 )
+                                .id(page.id)
                             }
 
                             // Movable Sticky Notes overlay
@@ -220,10 +221,8 @@ public struct NotebookCanvasView: View {
                     Button("Merge into Notebook...", systemImage: "arrow.triangle.merge") { state.showQuickNoteMergeSheet = true }
                 }
                 Divider()
-                Button(doc.disableDarkPaperInversion ? "Enable Smart Paper Inversion" : "Disable Smart Paper Inversion", systemImage: "circle.lefthalf.filled") {
-                    if let idx = state.documents.firstIndex(where: { $0.id == doc.id }) {
-                        state.documents[idx].disableDarkPaperInversion.toggle()
-                    }
+                                Button(doc.disableDarkPaperInversion ? "Enable Smart Paper Inversion" : "Disable Smart Paper Inversion", systemImage: "circle.lefthalf.filled") {
+                    state.setDarkPaperInversionDisabled(!doc.disableDarkPaperInversion, for: doc.id)
                 }
                 Button("Presentation Mode", systemImage: "play.rectangle") { state.isPresentationMode.toggle() }
             } label: {
@@ -514,8 +513,15 @@ public struct PenStudioPopoverView: View {
 // MARK: - Sticky Note, Ruler & Layers Overlays
 
 struct StickyNoteCardView: View {
-    @State var note: StickyNoteItem
+    let note: StickyNoteItem
     let onChange: (StickyNoteItem) -> Void
+    @State private var draftBody: String
+
+    init(note: StickyNoteItem, onChange: @escaping (StickyNoteItem) -> Void) {
+        self.note = note
+        self.onChange = onChange
+        self._draftBody = State(initialValue: note.body)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -532,7 +538,7 @@ struct StickyNoteCardView: View {
                 }
             }
             ZStack(alignment: .topLeading) {
-                if note.body.isEmpty {
+                if draftBody.isEmpty {
                     Text("Tap to edit sticky note…")
                         .font(.system(size: 12))
                         .foregroundStyle(NFColorToken.inkOnLightPastel.opacity(0.55))
@@ -541,8 +547,13 @@ struct StickyNoteCardView: View {
                         .allowsHitTesting(false)
                 }
                 TextEditor(text: Binding(
-                    get: { note.body },
-                    set: { note.body = $0; onChange(note) }
+                    get: { draftBody },
+                    set: { newVal in
+                        draftBody = newVal
+                        var updated = note
+                        updated.body = newVal
+                        onChange(updated)
+                    }
                 ))
                 .scrollContentBackground(.hidden)
                 .font(.system(size: 12))
@@ -553,6 +564,9 @@ struct StickyNoteCardView: View {
         .frame(width: note.frame.width, height: note.frame.height)
         .background(NFColorToken.stickyYellow, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .shadow(color: .black.opacity(0.14), radius: 8, x: 0, y: 4)
+        .onChange(of: note.body) { _, newValue in
+            if draftBody != newValue { draftBody = newValue }
+        }
     }
 }
 
@@ -661,6 +675,7 @@ struct PencilKitCanvasHost: UIViewRepresentable {
         if let raw = state.pkDataByPage[pageID] {
             canvas.drawing = PencilKitToolFactory.deserialize(data: raw)
         }
+        context.coordinator.loadedPageID = pageID
         canvas.tool = PencilKitToolFactory.makePKTool(
             activeTool: state.activeCanvasTool,
             preset: state.activePreset,
@@ -671,6 +686,16 @@ struct PencilKitCanvasHost: UIViewRepresentable {
     }
 
     func updateUIView(_ canvas: PKCanvasView, context: Context) {
+        context.coordinator.parent = self
+        if context.coordinator.loadedPageID != pageID {
+            context.coordinator.loadedPageID = pageID
+            if let raw = state.pkDataByPage[pageID] {
+                canvas.drawing = PencilKitToolFactory.deserialize(data: raw)
+            } else {
+                canvas.drawing = PKDrawing()
+            }
+            canvas.undoManager?.removeAllActions()
+        }
         canvas.drawingPolicy = state.allowsFingerDrawing ? .anyInput : .pencilOnly
         canvas.overrideUserInterfaceStyle = isDarkInverted ? .dark : .light
         canvas.tool = PencilKitToolFactory.makePKTool(
@@ -686,12 +711,14 @@ struct PencilKitCanvasHost: UIViewRepresentable {
             undo: { [weak canvas] in canvas?.undoManager?.undo() },
             redo: { [weak canvas] in canvas?.undoManager?.redo() },
             canUndo: { [weak canvas] in canvas?.undoManager?.canUndo ?? false },
-            canRedo: { [weak canvas] in canvas?.undoManager?.canRedo ?? false }
+            canRedo: { [weak canvas] in canvas?.undoManager?.canRedo ?? false },
+            clearUndo: { [weak canvas] in canvas?.undoManager?.removeAllActions() }
         )
     }
 
     final class Coordinator: NSObject, PKCanvasViewDelegate {
-        let parent: PencilKitCanvasHost
+        var parent: PencilKitCanvasHost
+        var loadedPageID: UUID?
         init(_ parent: PencilKitCanvasHost) { self.parent = parent }
 
         func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
@@ -711,22 +738,33 @@ struct MetalInkCanvasHost: UIViewRepresentable {
     @Bindable var state: NotefoldAppState
     let isDarkInverted: Bool
 
+    func makeCoordinator() -> Coordinator { Coordinator(pageID: pageID) }
+
     func makeUIView(context: Context) -> MetalInkCanvasView {
         let view = MetalInkCanvasView()
         view.activePreset = state.activePreset
         view.isDarkPaperInverted = isDarkInverted
         view.allowsFingerDrawing = state.allowsFingerDrawing
         view.batterySaverMode = state.batterySaverMode
-        view.loadStrokes(state.strokesByPage[pageID] ?? [])
+        let initialStrokes = state.strokesByPage[pageID] ?? []
+        view.loadStrokes(initialStrokes)
+        context.coordinator.loadedPageID = pageID
+        context.coordinator.lastSyncedStrokeIDs = initialStrokes.map(\.id)
+        let coordinator = context.coordinator
         view.onStrokeCommitted = { stroke in
+            guard let targetPageID = coordinator.loadedPageID else { return }
             Task { @MainActor in
-                state.commitStroke(stroke, pageID: pageID)
+                coordinator.lastSyncedStrokeIDs.append(stroke.id)
+                state.commitStroke(stroke, pageID: targetPageID)
                 state.undoRevisionTick += 1
             }
         }
         view.onStrokesChanged = { strokes in
+            guard let targetPageID = coordinator.loadedPageID else { return }
+            let docID = state.activeDocumentID ?? UUID()
             Task { @MainActor in
-                state.strokesByPage[pageID] = strokes
+                coordinator.lastSyncedStrokeIDs = strokes.map(\.id)
+                state.replaceStrokes(strokes, docID: docID, pageID: targetPageID)
                 state.undoRevisionTick += 1
             }
         }
@@ -739,6 +777,13 @@ struct MetalInkCanvasHost: UIViewRepresentable {
         view.isDarkPaperInverted = isDarkInverted
         view.allowsFingerDrawing = state.allowsFingerDrawing
         view.batterySaverMode = state.batterySaverMode
+        let expectedStrokes = state.strokesByPage[pageID] ?? []
+        let expectedIDs = expectedStrokes.map(\.id)
+        if context.coordinator.loadedPageID != pageID || context.coordinator.lastSyncedStrokeIDs != expectedIDs {
+            context.coordinator.loadedPageID = pageID
+            context.coordinator.lastSyncedStrokeIDs = expectedIDs
+            view.loadStrokes(expectedStrokes)
+        }
         registerUndo(for: view)
     }
 
@@ -747,8 +792,15 @@ struct MetalInkCanvasHost: UIViewRepresentable {
             undo: { [weak view] in _ = view?.undoLastStroke() },
             redo: { [weak view] in _ = view?.redoLastStroke() },
             canUndo: { [weak view] in view?.canUndo ?? false },
-            canRedo: { [weak view] in view?.canRedo ?? false }
+            canRedo: { [weak view] in view?.canRedo ?? false },
+            clearUndo: { [weak view] in view?.clearUndoRedo() }
         )
+    }
+
+    final class Coordinator {
+        var loadedPageID: UUID?
+        var lastSyncedStrokeIDs: [UUID] = []
+        init(pageID: UUID) { self.loadedPageID = pageID }
     }
 }
 #endif

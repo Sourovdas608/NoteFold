@@ -1,4 +1,5 @@
 import AIAgentCore
+import DocumentStore
 import InkEngine
 import NotefoldCore
 import PDFEngine
@@ -7,6 +8,9 @@ import SwiftUI
 import TypedDocEngine
 #if canImport(UIKit)
 import UIKit
+#endif
+#if canImport(PencilKit)
+import PencilKit
 #endif
 import UniformTypeIdentifiers
 
@@ -17,7 +21,9 @@ public struct SettingsView: View {
     @State private var selectedSection = 0
     @State private var modelImportIndex: Int? = nil
     @State private var showModelImporter = false
-    @State private var expectedHashInput = ""
+    @State private var expectedHashInputs: [String: String] = [:]
+    @State private var backupShareURL: URL? = nil
+    @State private var byokKeyDraft = ""
 
     private let sections: [(Int, String, String)] = [
         (0, "Appearance & Layout", "paintbrush"),
@@ -62,22 +68,27 @@ public struct SettingsView: View {
         .frame(minWidth: 740, minHeight: 540)
         .fileImporter(isPresented: $showModelImporter, allowedContentTypes: [.data]) { result in
             guard let idx = modelImportIndex, idx < state.localModels.count else { return }
+            let model = state.localModels[idx]
             switch result {
             case .success(let url):
-                let scoped = url.startAccessingSecurityScopedResource()
-                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                let hash = expectedHashInput.trimmingCharacters(in: .whitespacesAndNewlines)
-                if hash.count == 64 && LocalModelManager.verifyFile(at: url, expectedHex: hash) {
-                    state.localModels[idx].state = .verifiedInstalled
-                    state.showToast("SHA-256 verified for \(state.localModels[idx].name).")
-                } else {
-                    state.localModels[idx].state = .failedIntegrity
-                    state.showToast("Integrity check failed — supply the valid 64-char SHA-256 digest before loading weights.")
+                let hash = expectedHashInputs[model.id] ?? ""
+                switch state.installVerifiedLocalModel(id: model.id, sourceURL: url, expectedSHA256: hash) {
+                case .success:
+                    state.showToast("SHA-256 verified & stored locally (excluded from backups) for \(model.name).")
+                case .failure(let err):
+                    state.showToast(err.message)
                 }
             case .failure(let err):
                 state.showToast("Import cancelled: \(err.localizedDescription)")
             }
         }
+        #if canImport(UIKit)
+        .sheet(isPresented: Binding(get: { backupShareURL != nil }, set: { if !$0 { backupShareURL = nil } })) {
+            if let url = backupShareURL {
+                ShareSheetView(activityItems: [url])
+            }
+        }
+        #endif
     }
 
     @ViewBuilder
@@ -135,9 +146,12 @@ public struct SettingsView: View {
             LabeledContent("Format", value: "Portable .notepkg + global search_index.sqlite")
             Toggle("Strip EXIF/GPS/XMP on Image Export", isOn: $state.exifStripEnabled)
             Button("Create Verified Backup Snapshot") {
-                let dest = FileManager.default.temporaryDirectory.appendingPathComponent("NotefoldBackup")
+                let dest = FileManager.default.temporaryDirectory.appendingPathComponent("NotefoldBackup-\(Int(Date().timeIntervalSince1970))")
                 if let manifest = try? state.notepkgStore.createBackupSnapshot(to: dest) {
+                    backupShareURL = dest
                     state.showToast("Backup created (\(manifest.documentCount) documents, SHA-256 verified).")
+                } else {
+                    state.showToast("Backup snapshot failed.")
                 }
             }
             Button("Save Version History Checkpoint Now") {
@@ -165,6 +179,28 @@ public struct SettingsView: View {
             Toggle("Allow Commercial Cloud APIs (store=false)", isOn: $state.cloudAIEnabled)
                 .disabled(!state.aiMasterEnabled)
             LabeledContent("Monthly Spend Cap", value: String(format: "$%.2f / $%.2f", state.estimatedMonthlySpendUSD, state.monthlySpendCapUSD))
+            TextField("HTTPS Proxy Endpoint (optional, store=false enforced)", text: $state.aiProxyEndpointString)
+                .font(.system(size: 12, design: .monospaced))
+                .autocorrectionDisabled()
+                #if canImport(UIKit)
+                .textInputAutocapitalization(.never)
+                #endif
+            HStack {
+                SecureField("BYOK API Key (saved to Keychain only)", text: $byokKeyDraft)
+                Button("Save Key") {
+                    let clean = byokKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !clean.isEmpty else { return }
+                    let account = state.selectedProvider == .gemini ? "ai_byok_gemini_v1" : "ai_byok_\(state.selectedProvider.rawValue.lowercased())_v1"
+                    do {
+                        try KeychainStore.save(data: Data(clean.utf8), account: account)
+                        byokKeyDraft = ""
+                        state.showToast("Saved \(state.selectedProvider.rawValue) key in Keychain (never UserDefaults).")
+                    } catch {
+                        state.showToast("Keychain save failed.")
+                    }
+                }
+                .buttonStyle(.bordered)
+            }
             Button("Review AI Consent Sheet") { state.showAIConsentSheet = true }
         }
         Section("Local AI Model Manager (SHA-256 Verified)") {
@@ -188,8 +224,7 @@ public struct SettingsView: View {
                 Spacer()
                 Button(model.state == .verifiedInstalled ? "Uninstall" : "Import & Verify") {
                     if model.state == .verifiedInstalled {
-                        state.localModels[idx].state = .available
-                        state.showToast("Cleared model registration.")
+                        state.removeLocalModel(id: model.id)
                     } else {
                         modelImportIndex = idx
                         showModelImporter = true
@@ -198,9 +233,12 @@ public struct SettingsView: View {
                 .buttonStyle(.bordered)
             }
             if model.state != .verifiedInstalled {
-                TextField("Expected 64-char SHA-256 digest", text: $expectedHashInput)
-                    .font(.system(size: 11, design: .monospaced))
-                    .textFieldStyle(.roundedBorder)
+                TextField("Expected 64-char SHA-256 digest", text: Binding(
+                    get: { expectedHashInputs[model.id] ?? "" },
+                    set: { expectedHashInputs[model.id] = $0 }
+                ))
+                .font(.system(size: 11, design: .monospaced))
+                .textFieldStyle(.roundedBorder)
             }
         }
     }
@@ -210,6 +248,7 @@ public struct SettingsView: View {
         Section("E2EE Vault & Runtime Hygiene") {
             LabeledContent("Vault Status", value: state.isVaultConfigured ? (state.isVaultUnlocked ? "Unlocked" : "Locked") : "Not Configured")
             LabeledContent("Biometry", value: "\(BiometricAuthService.biometryLabel) (.biometryCurrentSet)")
+            LabeledContent("Search Index", value: "NSFileProtectionComplete (SQLCipher 4 not linked)")
             #if DEBUG
             LabeledContent("Argon2id Mode", value: "Debug 2 MiB (Release uses 64 MiB, t=3, p=1)")
             #else
@@ -256,6 +295,8 @@ public struct SettingsView: View {
 public struct VersionHistorySheetView: View {
     @Bindable var state: NotefoldAppState
     @State private var selectedRevIndex: Double = 0
+    @State private var previewDelta: PageHistoryDelta? = nil
+    @State private var previewStrokes: [VectorStroke] = []
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -283,9 +324,41 @@ public struct VersionHistorySheetView: View {
                         .font(.system(size: 16, weight: .bold))
                     Text("\(rev.authorDevice) • \(rev.createdAt.formatted(date: .abbreviated, time: .shortened))")
                         .font(.system(size: 12)).foregroundStyle(NFColorToken.textSecondary)
-                    PaperTemplateCanvas(template: state.activePage?.template ?? .dotted, isDarkInverted: false)
-                        .frame(height: 180)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                    if let delta = previewDelta {
+                        Text("\(previewStrokes.count) strokes • \(delta.elements.stickyNotes.count) stickies • \(delta.elements.tapeStrips.count) tapes • \(delta.elements.whiteboardObjects.count) board objects")
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(NFColorToken.brandRoyalAzure)
+                    }
+                    ZStack {
+                        PaperTemplateCanvas(template: state.activePage?.template ?? .dotted, isDarkInverted: false)
+                        Canvas { ctx, size in
+                            guard !previewStrokes.isEmpty else { return }
+                            let maxX = max(800, previewStrokes.map(\.bounds.maxX).max() ?? 800)
+                            let maxY = max(1000, previewStrokes.map(\.bounds.maxY).max() ?? 1000)
+                            let sx = size.width / CGFloat(maxX)
+                            let sy = size.height / CGFloat(maxY)
+                            for stroke in previewStrokes where !stroke.tombstone {
+                                guard let first = stroke.points.first else { continue }
+                                var path = Path()
+                                path.move(to: CGPoint(x: CGFloat(first.x) * sx, y: CGFloat(first.y) * sy))
+                                for pt in stroke.points.dropFirst() {
+                                    path.addLine(to: CGPoint(x: CGFloat(pt.x) * sx, y: CGFloat(pt.y) * sy))
+                                }
+                                ctx.stroke(
+                                    path,
+                                    with: .color(Color(red: stroke.color.r, green: stroke.color.g, blue: stroke.color.b, opacity: stroke.color.a * stroke.opacity)),
+                                    lineWidth: max(1.0, CGFloat(stroke.baseWidth) * min(sx, sy))
+                                )
+                            }
+                        }
+                    }
+                    .frame(height: 180)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                }
+                .onAppear { loadPreview(rev) }
+                .onChange(of: idx) { _, newIdx in
+                    guard newIdx < state.historyRevisions.count else { return }
+                    loadPreview(state.historyRevisions[newIdx])
                 }
                 if state.historyRevisions.count > 1 {
                     Slider(value: $selectedRevIndex, in: 0...Double(state.historyRevisions.count - 1), step: 1)
@@ -309,6 +382,16 @@ public struct VersionHistorySheetView: View {
         }
         .padding(24)
         .frame(minWidth: 540)
+    }
+
+    private func loadPreview(_ rev: PageRevision) {
+        if let delta = try? state.notepkgStore.loadHistoryDelta(docID: rev.documentID, deltaRef: rev.deltaRef) {
+            previewDelta = delta
+            previewStrokes = (try? StrokeBinaryCodec.decode(delta.strokesData)) ?? []
+        } else {
+            previewDelta = nil
+            previewStrokes = []
+        }
     }
 }
 
@@ -366,10 +449,7 @@ public struct ExportSheetView: View {
             let outputURL: URL
             switch kind {
             case .pdf:
-                let source = state.pdfDataByDoc[doc.id] ?? PDFService.generateSampleTextbookPDF(title: doc.title) ?? Data()
-                let data = flattenPDF
-                    ? (try PDFService.exportFlattenedPDF(sourceData: source, annotations: state.pdfAnnotationsByDoc[doc.id] ?? []))
-                    : source
+                let data = try renderPDFData(for: doc, flatten: flattenPDF)
                 outputURL = tempDir.appendingPathComponent("\(safeName).pdf")
                 try data.write(to: outputURL, options: .atomic)
             case .notepkg:
@@ -377,23 +457,14 @@ public struct ExportSheetView: View {
             case .png:
                 outputURL = tempDir.appendingPathComponent("\(safeName).png")
                 #if canImport(UIKit)
-                let renderer = UIGraphicsImageRenderer(size: CGSize(width: 800, height: 1035))
-                let rawPNG = renderer.pngData { ctx in
-                    (UIColor(named: "paperDefault") ?? .systemBackground).setFill()
-                    ctx.fill(CGRect(x: 0, y: 0, width: 800, height: 1035))
-                    let attrs: [NSAttributedString.Key: Any] = [
-                        .font: UIFont.boldSystemFont(ofSize: 28),
-                        .foregroundColor: UIColor(named: "textPrimary") ?? .label,
-                    ]
-                    (doc.title as NSString).draw(at: CGPoint(x: 48, y: 48), withAttributes: attrs)
-                }
+                let rawPNG = renderPNGData(for: doc)
                 let finalPNG = state.exifStripEnabled ? (EXIFMetadataStripper.strip(imageData: rawPNG, format: .png) ?? rawPNG) : rawPNG
                 try finalPNG.write(to: outputURL, options: .atomic)
                 #else
                 try Data().write(to: outputURL, options: .atomic)
                 #endif
             case .markdown:
-                let md = MarkdownCodec.export(title: doc.title, blocks: state.typedBlocksByDoc[doc.id] ?? [])
+                let md = buildMarkdownExport(for: doc)
                 outputURL = tempDir.appendingPathComponent("\(safeName).md")
                 try Data(md.utf8).write(to: outputURL, options: .atomic)
             }
@@ -405,6 +476,173 @@ public struct ExportSheetView: View {
             state.showToast("Export failed: \(error.localizedDescription)")
         }
     }
+
+    private func buildMarkdownExport(for doc: NotefoldDocument) -> String {
+        if doc.type == .typedDoc, let blocks = state.typedBlocksByDoc[doc.id], !blocks.isEmpty {
+            return MarkdownCodec.export(title: doc.title, blocks: blocks)
+        }
+        var lines: [String] = ["# \(doc.title)", ""]
+        if let pages = state.pagesByDoc[doc.id] {
+            for p in pages {
+                let heading = (p.sectionTitle?.isEmpty == false) ? " — \(p.sectionTitle!)" : ""
+                lines.append("## Page \(p.order + 1)\(heading)")
+                let text = p.plainTextExtract.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !text.isEmpty { lines.append(text) }
+                lines.append("")
+            }
+        }
+        if let stickies = state.stickiesByDoc[doc.id], !stickies.isEmpty {
+            lines.append("## Sticky Notes")
+            for s in stickies { lines.append("- **\(s.title):** \(s.body)") }
+            lines.append("")
+        }
+        if let objects = state.whiteboardObjectsByDoc[doc.id], !objects.isEmpty {
+            lines.append("## Whiteboard Objects")
+            for o in objects { lines.append("- [\(o.kind.rawValue)] \(o.text.replacingOccurrences(of: "\n", with: " "))") }
+            lines.append("")
+        }
+        if let anns = state.pdfAnnotationsByDoc[doc.id], !anns.isEmpty {
+            lines.append("## PDF Annotations")
+            for a in anns { lines.append("- p. \(a.pageIndex + 1) [\(a.kind.rawValue)]: \(a.text)") }
+            lines.append("")
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    private func renderPDFData(for doc: NotefoldDocument, flatten: Bool) throws -> Data {
+        if doc.type == .pdf, let source = state.pdfDataByDoc[doc.id] {
+            return flatten
+                ? try PDFService.exportFlattenedPDF(sourceData: source, annotations: state.pdfAnnotationsByDoc[doc.id] ?? [])
+                : source
+        }
+        #if canImport(UIKit)
+        let pageBounds = CGRect(x: 0, y: 0, width: 612, height: 792)
+        let renderer = UIGraphicsPDFRenderer(bounds: pageBounds)
+        return renderer.pdfData { ctx in
+            switch doc.type {
+            case .typedDoc:
+                ctx.beginPage()
+                drawDocumentContent(doc: doc, page: nil, in: ctx.cgContext, rect: pageBounds)
+            case .whiteboard:
+                ctx.beginPage()
+                drawDocumentContent(doc: doc, page: state.pagesByDoc[doc.id]?.first, in: ctx.cgContext, rect: pageBounds)
+            default:
+                let pages = state.pagesByDoc[doc.id] ?? [Page(documentID: doc.id, order: 0)]
+                for page in pages {
+                    ctx.beginPage()
+                    drawDocumentContent(doc: doc, page: page, in: ctx.cgContext, rect: pageBounds)
+                }
+            }
+        }
+        #else
+        return Data()
+        #endif
+    }
+
+    #if canImport(UIKit)
+    private func renderPNGData(for doc: NotefoldDocument) -> Data {
+        let size = CGSize(width: 800, height: 1035)
+        let renderer = UIGraphicsImageRenderer(size: size)
+        return renderer.pngData { ctx in
+            drawDocumentContent(doc: doc, page: state.activePage, in: ctx.cgContext, rect: CGRect(origin: .zero, size: size))
+        }
+    }
+
+    private func drawDocumentContent(doc: NotefoldDocument, page: Page?, in cg: CGContext, rect: CGRect) {
+        (UIColor(named: "paperDefault") ?? .white).setFill()
+        cg.fill(rect)
+        let inkColor = UIColor(named: "textPrimary") ?? .black
+        let secondaryColor = UIColor(named: "textSecondary") ?? .darkGray
+
+        (doc.title as NSString).draw(
+            at: CGPoint(x: 40, y: 32),
+            withAttributes: [.font: UIFont.boldSystemFont(ofSize: 22), .foregroundColor: inkColor]
+        )
+
+        var y: CGFloat = 72
+        if doc.type == .typedDoc {
+            for block in state.typedBlocksByDoc[doc.id] ?? [] {
+                let text: String
+                switch block.kind {
+                case .table: text = block.tableRows.map { $0.joined(separator: " | ") }.joined(separator: "\n")
+                case .checklist: text = "\(block.isChecked ? "[x]" : "[ ]") \(block.text)"
+                case .unitCalc: text = "\(block.text) = \(block.calcResultText ?? "")"
+                case .callout: text = "\(block.calloutTitle): \(block.text)"
+                default: text = block.text
+                }
+                let box = CGRect(x: 40, y: y, width: rect.width - 80, height: 80)
+                (text as NSString).draw(in: box, withAttributes: [.font: UIFont.systemFont(ofSize: 12), .foregroundColor: inkColor])
+                y += max(28, CGFloat(text.components(separatedBy: "\n").count) * 18 + 14)
+                if y > rect.height - 50 { break }
+            }
+            return
+        }
+
+        if doc.type == .whiteboard {
+            for obj in state.whiteboardObjectsByDoc[doc.id] ?? [] {
+                let sx = (rect.width - 60) / 1000.0
+                let sy = (rect.height - 120) / 700.0
+                let frame = CGRect(
+                    x: 30 + obj.worldBounds.x * sx,
+                    y: 78 + obj.worldBounds.y * sy,
+                    width: max(40, obj.worldBounds.width * sx),
+                    height: max(26, obj.worldBounds.height * sy)
+                )
+                UIColor(Color(nfHex: obj.colorHex)).setFill()
+                UIBezierPath(roundedRect: frame, cornerRadius: 6).fill()
+                (obj.text as NSString).draw(
+                    in: frame.insetBy(dx: 6, dy: 4),
+                    withAttributes: [.font: UIFont.systemFont(ofSize: 9), .foregroundColor: inkColor]
+                )
+            }
+        }
+
+        if let p = page {
+            if !p.plainTextExtract.isEmpty {
+                (p.plainTextExtract as NSString).draw(
+                    in: CGRect(x: 40, y: 66, width: rect.width - 80, height: 120),
+                    withAttributes: [.font: UIFont.systemFont(ofSize: 11), .foregroundColor: secondaryColor]
+                )
+            }
+            #if canImport(PencilKit)
+            if let pkData = state.pkDataByPage[p.id] {
+                let drawing = PencilKitToolFactory.deserialize(data: pkData)
+                if !drawing.bounds.isEmpty {
+                    let img = drawing.image(from: drawing.bounds, scale: 2.0)
+                    img.draw(in: rect.insetBy(dx: 24, dy: 72))
+                }
+            }
+            #endif
+            if let strokes = state.strokesByPage[p.id], !strokes.isEmpty {
+                cg.saveGState()
+                for s in strokes where !s.tombstone {
+                    guard let first = s.points.first else { continue }
+                    cg.setStrokeColor(UIColor(red: s.color.r, green: s.color.g, blue: s.color.b, alpha: s.color.a * s.opacity).cgColor)
+                    cg.setLineWidth(max(1.0, s.baseWidth))
+                    cg.setLineCap(.round)
+                    cg.beginPath()
+                    cg.move(to: CGPoint(x: first.x, y: first.y))
+                    for pt in s.points.dropFirst() { cg.addLine(to: CGPoint(x: pt.x, y: pt.y)) }
+                    cg.strokePath()
+                }
+                cg.restoreGState()
+            }
+        }
+
+        if let stickies = state.stickiesByDoc[doc.id] {
+            for s in stickies {
+                let box = CGRect(x: 40, y: max(76, y), width: min(260, rect.width - 80), height: 70)
+                (UIColor(named: "stickyYellow") ?? .systemYellow).setFill()
+                UIBezierPath(roundedRect: box, cornerRadius: 8).fill()
+                ("\(s.title): \(s.body)" as NSString).draw(
+                    in: box.insetBy(dx: 8, dy: 6),
+                    withAttributes: [.font: UIFont.systemFont(ofSize: 10), .foregroundColor: inkColor]
+                )
+                y += 82
+            }
+        }
+    }
+    #endif
 
     private func exportOption(_ title: String, icon: String, desc: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {

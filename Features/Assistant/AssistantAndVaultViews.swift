@@ -268,6 +268,15 @@ public struct VaultLockedGateView: View {
                     .frame(maxWidth: 340)
             }
 
+            if state.isDerivingVaultKey {
+                HStack(spacing: 10) {
+                    ProgressView()
+                    Text("Deriving encryption key (Argon2id)…")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(NFColorToken.textSecondary)
+                }
+            }
+
             if let err = state.vaultLockError {
                 Text(err).font(.system(size: 12, weight: .semibold)).foregroundStyle(NFColorToken.statusDanger)
             }
@@ -282,6 +291,7 @@ public struct VaultLockedGateView: View {
                             .frame(minHeight: 44)
                     }
                     .buttonStyle(.bordered)
+                    .disabled(state.isDerivingVaultKey)
                 }
 
                 Button(state.isVaultConfigured ? "Unlock Vault" : "Create Vault & Recovery Key") {
@@ -303,6 +313,7 @@ public struct VaultLockedGateView: View {
                 .padding(.horizontal, 22)
                 .frame(minHeight: 44)
                 .background(NFColorToken.brandRoyalAzureFill, in: Capsule())
+                .disabled(state.isDerivingVaultKey)
             }
         }
         .padding(32)

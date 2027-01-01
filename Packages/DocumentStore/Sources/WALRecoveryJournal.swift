@@ -14,6 +14,7 @@ public actor WALRecoveryJournal {
         public let pageID: UUID
         public let pageIndex: Int
         public let strokesData: Data
+        public let pkDrawingData: Data?
         public let strokeCount: Int
         public let checksum: String
         public let timestamp: Date
@@ -43,10 +44,38 @@ public actor WALRecoveryJournal {
             pageID: pageID,
             pageIndex: pageIndex,
             strokesData: encoded,
+            pkDrawingData: nil,
             strokeCount: strokes.count,
             checksum: checksum,
             timestamp: Date()
         )
+        return try write(entry)
+    }
+
+    public func appendPencilKit(
+        documentID: UUID,
+        documentTitle: String,
+        pageID: UUID,
+        pageIndex: Int,
+        pkData: Data
+    ) throws -> JournalEntry {
+        let checksum = SHA256.hash(data: pkData).map { String(format: "%02x", $0) }.joined()
+        let entry = JournalEntry(
+            id: UUID(),
+            documentID: documentID,
+            documentTitle: documentTitle,
+            pageID: pageID,
+            pageIndex: pageIndex,
+            strokesData: Data(),
+            pkDrawingData: pkData,
+            strokeCount: 1,
+            checksum: checksum,
+            timestamp: Date()
+        )
+        return try write(entry)
+    }
+
+    private func write(_ entry: JournalEntry) throws -> JournalEntry {
         let data = try JSONEncoder().encode(entry)
         let url = journalDir.appendingPathComponent("\(Int64(entry.timestamp.timeIntervalSince1970 * 1000))_\(entry.id.uuidString).wal")
         let fm = FileManager.default
@@ -84,7 +113,8 @@ public actor WALRecoveryJournal {
                 continue
             }
             // Verify checksum integrity before surfacing recovery candidate.
-            let actual = SHA256.hash(data: entry.strokesData).map { String(format: "%02x", $0) }.joined()
+            let hashedPayload = entry.pkDrawingData ?? entry.strokesData
+            let actual = SHA256.hash(data: hashedPayload).map { String(format: "%02x", $0) }.joined()
             guard actual == entry.checksum else { continue }
             let key = "\(entry.documentID.uuidString)_\(entry.pageID.uuidString)"
             if let prev = latestByPage[key], prev.timestamp >= entry.timestamp { continue }
@@ -111,7 +141,8 @@ public actor WALRecoveryJournal {
         for url in files where url.lastPathComponent.contains(id.uuidString) {
             guard let data = try? Data(contentsOf: url),
                   let entry = try? JSONDecoder().decode(JournalEntry.self, from: data) else { continue }
-            let actual = SHA256.hash(data: entry.strokesData).map { String(format: "%02x", $0) }.joined()
+            let hashedPayload = entry.pkDrawingData ?? entry.strokesData
+            let actual = SHA256.hash(data: hashedPayload).map { String(format: "%02x", $0) }.joined()
             return actual == entry.checksum ? entry : nil
         }
         return nil

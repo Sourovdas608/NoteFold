@@ -384,6 +384,42 @@ public actor VaultSessionManager {
         try ensureExcludedTempDir()
     }
 
+    private static func biometricDEKAccount(for vaultID: UUID) -> String {
+        "vault_dek_bio_v1_\(vaultID.uuidString)"
+    }
+
+    /// Wraps the active DEK inside Keychain protected by `.biometryCurrentSet` (no passphrase stored!).
+    public func enrollBiometricUnlock() throws {
+        guard let header = activeHeader, let dek = activeDEK else { throw VaultCryptoError.vaultLocked }
+        let dekBytes = dek.withUnsafeBytes { Data($0) }
+        try KeychainStore.save(
+            data: dekBytes,
+            account: Self.biometricDEKAccount(for: header.vaultID),
+            requireCurrentBiometry: true
+        )
+    }
+
+    public func clearBiometricUnlock() {
+        guard let header = activeHeader else { return }
+        KeychainStore.delete(account: Self.biometricDEKAccount(for: header.vaultID))
+    }
+
+    /// Unlocks `activeDEK` strictly from a `.biometryCurrentSet` Keychain entry and verifies it against `header.verificationVector`.
+    public func unlockWithBiometricKey(context: AnyObject?) throws {
+        guard let header = activeHeader else { throw VaultCryptoError.vaultLocked }
+        let dekData = try KeychainStore.load(account: Self.biometricDEKAccount(for: header.vaultID), context: context)
+        let dek = SymmetricKey(data: dekData)
+        guard (try? EnvelopeEncryption.open(
+            combined: header.verificationVector,
+            key: dek,
+            aad: Data("verify|\(header.vaultID.uuidString)".utf8)
+        )) == Data("NOTEFOLD_VAULT_VERIFY_V1".utf8) else {
+            throw VaultCryptoError.ciphertextTampered
+        }
+        self.activeDEK = dek
+        try ensureExcludedTempDir()
+    }
+
     public func lock() {
         activeDEK = nil
         purgeTempDecrypted()

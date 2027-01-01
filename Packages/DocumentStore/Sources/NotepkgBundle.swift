@@ -79,6 +79,14 @@ public struct NotepkgStore: Sendable {
         notebooksRootURL.appendingPathComponent("\(docID.uuidString).notepkg", isDirectory: true)
     }
 
+    public func deleteBundle(docID: UUID) throws {
+        let url = bundleURL(for: docID)
+        let fm = FileManager.default
+        if fm.fileExists(atPath: url.path) {
+            try fm.removeItem(at: url)
+        }
+    }
+
     public func ensureDirectories(for docID: UUID) throws -> URL {
         let root = bundleURL(for: docID)
         let fm = FileManager.default
@@ -130,7 +138,8 @@ public struct NotepkgStore: Sendable {
     /// Loads all supported `.notepkg` manifests in `notebooksRootURL`, skipping corrupt/unsupported bundles safely.
     public func loadAllManifests() -> [NotepkgManifest] {
         let fm = FileManager.default
-        guard let items = try? fm.contentsOfDirectory(at: notebooksRootURL, includingPropertiesForKeys: nil) else {
+        let resolvedRoot = notebooksRootURL.resolvingSymlinksInPath().standardizedFileURL
+        guard let items = try? fm.contentsOfDirectory(at: resolvedRoot, includingPropertiesForKeys: nil) else {
             return []
         }
         var results: [NotepkgManifest] = []
@@ -345,17 +354,22 @@ public struct NotepkgStore: Sendable {
         var checksums: [String: String] = [:]
         var docCount = 0
 
-        if let bundles = try? fm.contentsOfDirectory(at: notebooksRootURL, includingPropertiesForKeys: nil) {
+        let canonicalRoot = notebooksRootURL.resolvingSymlinksInPath().standardizedFileURL
+        let rootPrefix = canonicalRoot.path.hasSuffix("/") ? canonicalRoot.path : canonicalRoot.path + "/"
+
+        if let bundles = try? fm.contentsOfDirectory(at: canonicalRoot, includingPropertiesForKeys: nil) {
             for bundle in bundles where bundle.pathExtension == "notepkg" {
                 docCount += 1
                 let enumerator = fm.enumerator(at: bundle, includingPropertiesForKeys: [.isRegularFileKey])
                 while let fileURL = enumerator?.nextObject() as? URL {
                     let isFile = (try? fileURL.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) ?? false
                     guard isFile else { continue }
-                    let rel = fileURL.path.replacingOccurrences(of: notebooksRootURL.path + "/", with: "")
+                    let canonicalFile = fileURL.resolvingSymlinksInPath().standardizedFileURL
+                    guard canonicalFile.path.hasPrefix(rootPrefix) else { continue }
+                    let rel = String(canonicalFile.path.dropFirst(rootPrefix.count))
                     let dest = try ZipSlipValidator.validatedDestination(entryRelativePath: rel, inside: destinationURL)
                     try fm.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
-                    let bytes = try Data(contentsOf: fileURL)
+                    let bytes = try Data(contentsOf: canonicalFile)
                     try atomicWrite(data: bytes, to: dest)
                     checksums[rel] = sha256Hex(bytes)
                 }

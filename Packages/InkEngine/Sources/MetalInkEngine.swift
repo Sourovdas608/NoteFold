@@ -50,6 +50,7 @@ public final class MetalInkCanvasView: UIView {
 
     public private(set) var committedStrokes: [VectorStroke] = []
     private var redoStrokes: [VectorStroke] = []
+    private var undoFloorCount: Int = 0
     private var spatialIndex = SpatialQuadTree<Int>()
     private var activeSamples: [StrokeSample] = []
     private var predictedSamples: [StrokeSample] = []
@@ -60,11 +61,12 @@ public final class MetalInkCanvasView: UIView {
     private var activeDevice: MTLDevice?
     private var commandQueue: MTLCommandQueue?
     private var pipelineState: MTLRenderPipelineState?
+    private var highlighterPipelineState: MTLRenderPipelineState?
     private var metalLayer: CAMetalLayer?
     private var startTime: CFTimeInterval = CACurrentMediaTime()
 
     public var isUsingMetalGPU: Bool { pipelineState != nil && metalLayer != nil }
-    public var canUndo: Bool { !committedStrokes.isEmpty }
+    public var canUndo: Bool { committedStrokes.count > undoFloorCount }
     public var canRedo: Bool { !redoStrokes.isEmpty }
 
     public override init(frame: CGRect) {
@@ -143,6 +145,16 @@ public final class MetalInkCanvasView: UIView {
         guard let state = try? device.makeRenderPipelineState(descriptor: desc) else { return }
         self.pipelineState = state
 
+        // Dedicated highlighter blend pipeline (max alpha blend preserves legibility behind opaque ink).
+        let hiDesc = desc.copy() as! MTLRenderPipelineDescriptor
+        hiDesc.colorAttachments[0].rgbBlendOperation = .max
+        hiDesc.colorAttachments[0].alphaBlendOperation = .max
+        hiDesc.colorAttachments[0].sourceRGBBlendFactor = .sourceAlpha
+        hiDesc.colorAttachments[0].destinationRGBBlendFactor = .destinationAlpha
+        hiDesc.colorAttachments[0].sourceAlphaBlendFactor = .sourceAlpha
+        hiDesc.colorAttachments[0].destinationAlphaBlendFactor = .one
+        self.highlighterPipelineState = try? device.makeRenderPipelineState(descriptor: hiDesc)
+
         let ml = CAMetalLayer()
         ml.device = device
         ml.pixelFormat = .bgra8Unorm
@@ -152,6 +164,13 @@ public final class MetalInkCanvasView: UIView {
         ml.contentsScale = window?.screen.scale ?? 2.0
         layer.addSublayer(ml)
         self.metalLayer = ml
+    }
+
+    public override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil {
+            applyPreferredFrameRate()
+        }
     }
 
     public override func layoutSubviews() {
@@ -190,8 +209,14 @@ public final class MetalInkCanvasView: UIView {
     public func loadStrokes(_ strokes: [VectorStroke]) {
         committedStrokes = strokes
         redoStrokes.removeAll()
+        undoFloorCount = 0
         rebuildSpatialIndex()
         renderFrame()
+    }
+
+    public func clearUndoRedo() {
+        redoStrokes.removeAll()
+        undoFloorCount = committedStrokes.count
     }
 
     private func rebuildSpatialIndex() {
@@ -203,7 +228,7 @@ public final class MetalInkCanvasView: UIView {
 
     @discardableResult
     public func undoLastStroke() -> VectorStroke? {
-        guard !committedStrokes.isEmpty else { return nil }
+        guard committedStrokes.count > undoFloorCount else { return nil }
         let removed = committedStrokes.removeLast()
         redoStrokes.append(removed)
         spatialIndex.remove(id: removed.id)
@@ -371,17 +396,18 @@ public final class MetalInkCanvasView: UIView {
               bounds.width > 1, bounds.height > 1,
               let drawable = ml.nextDrawable() else { return }
 
-        var vertices: [MetalStrokeVertex] = []
+        var highlighterVertices: [MetalStrokeVertex] = []
+        var inkVertices: [MetalStrokeVertex] = []
         let query = NFRect(x: 0, y: 0, width: bounds.width, height: bounds.height)
         let visibleIndices = spatialIndex.query(rect: query).map(\.item).sorted()
 
         for idx in visibleIndices where idx < committedStrokes.count {
             let s = committedStrokes[idx]
-            if s.tool.isHighlighter && !s.tombstone { appendRibbonVertices(for: s, into: &vertices) }
+            if s.tool.isHighlighter && !s.tombstone { appendRibbonVertices(for: s, into: &highlighterVertices) }
         }
         for idx in visibleIndices where idx < committedStrokes.count {
             let s = committedStrokes[idx]
-            if !s.tool.isHighlighter && !s.tombstone { appendRibbonVertices(for: s, into: &vertices) }
+            if !s.tool.isHighlighter && !s.tombstone { appendRibbonVertices(for: s, into: &inkVertices) }
         }
         if !activeSamples.isEmpty {
             let preview = VectorStroke(
@@ -391,7 +417,11 @@ public final class MetalInkCanvasView: UIView {
                 opacity: activePreset.opacity,
                 points: (activeSamples + predictedSamples).map { var c = $0; c.isPredicted = false; return c }
             )
-            appendRibbonVertices(for: preview, into: &vertices)
+            if preview.tool.isHighlighter {
+                appendRibbonVertices(for: preview, into: &highlighterVertices)
+            } else {
+                appendRibbonVertices(for: preview, into: &inkVertices)
+            }
         }
 
         let pass = MTLRenderPassDescriptor()
@@ -403,26 +433,35 @@ public final class MetalInkCanvasView: UIView {
         guard let cmd = queue.makeCommandBuffer(),
               let enc = cmd.makeRenderCommandEncoder(descriptor: pass) else { return }
 
-        if !vertices.isEmpty,
-           let vbuf = device.makeBuffer(bytes: vertices, length: vertices.count * MemoryLayout<MetalStrokeVertex>.stride, options: .storageModeShared) {
-            let w = Float(bounds.width), h = Float(bounds.height)
-            let ortho = simd_float4x4(columns: (
-                SIMD4<Float>(2.0 / w, 0, 0, 0),
-                SIMD4<Float>(0, -2.0 / h, 0, 0),
-                SIMD4<Float>(0, 0, 1, 0),
-                SIMD4<Float>(-1, 1, 0, 1)
-            ))
-            var uniforms = MetalInkUniforms(
-                viewProjection: ortho,
-                darkPaperEnabled: isDarkPaperInverted ? 1.0 : 0.0,
-                time: Float(CACurrentMediaTime() - startTime),
-                pixelScale: Float(ml.contentsScale)
-            )
-            enc.setRenderPipelineState(pipeline)
-            enc.setVertexBuffer(vbuf, offset: 0, index: 0)
+        let w = Float(bounds.width), h = Float(bounds.height)
+        let ortho = simd_float4x4(columns: (
+            SIMD4<Float>(2.0 / w, 0, 0, 0),
+            SIMD4<Float>(0, -2.0 / h, 0, 0),
+            SIMD4<Float>(0, 0, 1, 0),
+            SIMD4<Float>(-1, 1, 0, 1)
+        ))
+        var uniforms = MetalInkUniforms(
+            viewProjection: ortho,
+            darkPaperEnabled: isDarkPaperInverted ? 1.0 : 0.0,
+            time: Float(CACurrentMediaTime() - startTime),
+            pixelScale: Float(ml.contentsScale)
+        )
+
+        if !highlighterVertices.isEmpty,
+           let hiBuf = device.makeBuffer(bytes: highlighterVertices, length: highlighterVertices.count * MemoryLayout<MetalStrokeVertex>.stride, options: .storageModeShared) {
+            enc.setRenderPipelineState(highlighterPipelineState ?? pipeline)
+            enc.setVertexBuffer(hiBuf, offset: 0, index: 0)
             enc.setVertexBytes(&uniforms, length: MemoryLayout<MetalInkUniforms>.stride, index: 1)
             enc.setFragmentBytes(&uniforms, length: MemoryLayout<MetalInkUniforms>.stride, index: 1)
-            enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: vertices.count)
+            enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: highlighterVertices.count)
+        }
+        if !inkVertices.isEmpty,
+           let inkBuf = device.makeBuffer(bytes: inkVertices, length: inkVertices.count * MemoryLayout<MetalStrokeVertex>.stride, options: .storageModeShared) {
+            enc.setRenderPipelineState(pipeline)
+            enc.setVertexBuffer(inkBuf, offset: 0, index: 0)
+            enc.setVertexBytes(&uniforms, length: MemoryLayout<MetalInkUniforms>.stride, index: 1)
+            enc.setFragmentBytes(&uniforms, length: MemoryLayout<MetalInkUniforms>.stride, index: 1)
+            enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: inkVertices.count)
         }
         enc.endEncoding()
         cmd.present(drawable)
@@ -434,30 +473,48 @@ public final class MetalInkCanvasView: UIView {
         let nfPts = stroke.points.map { NFPoint(x: $0.x, y: $0.y) }
         let segments = CatmullRomSpline.fitCubicBeziers(points: nfPts)
         var poly: [NFPoint] = []
-        for seg in segments {
+        var pressures: [Double] = []
+        for (segIdx, seg) in segments.enumerated() {
+            let pA = stroke.points[min(segIdx, stroke.points.count - 1)].force
+            let pB = stroke.points[min(segIdx + 1, stroke.points.count - 1)].force
             for step in 0...4 {
-                poly.append(seg.evaluate(t: Double(step) / 4.0))
+                let t = Double(step) / 4.0
+                poly.append(seg.evaluate(t: t))
+                pressures.append(pA + (pB - pA) * t)
             }
         }
         guard poly.count >= 2 else { return }
-        let halfW = Float(max(0.75, stroke.baseWidth * 0.5))
-        let col = SIMD4<Float>(Float(stroke.color.r), Float(stroke.color.g), Float(stroke.color.b), Float(stroke.color.a * stroke.opacity))
+        let baseHalfW = Float(max(0.75, stroke.baseWidth * 0.5))
+        let baseAlpha = stroke.tool.isHighlighter ? min(stroke.color.a * stroke.opacity, 0.40) : stroke.color.a * stroke.opacity
+        let col = SIMD4<Float>(Float(stroke.color.r), Float(stroke.color.g), Float(stroke.color.b), Float(baseAlpha))
         var flagBits = 0
         if stroke.tool.isHighlighter { flagBits |= 1 }
         if stroke.tool.isPencilLike { flagBits |= 2 }
         if stroke.tool == .neon { flagBits |= 4 }
         let flags = Float(flagBits)
-        let avgPressure = Float(stroke.points.map(\.force).reduce(0, +) / Double(stroke.points.count))
+
+        let dashOn = Float(max(stroke.baseWidth * 3.0, 6.0))
+        let dashPeriod = dashOn + Float(max(stroke.baseWidth * 2.2, 4.5))
+        var arcDist: Float = 0
 
         for i in 0..<(poly.count - 1) {
             let a = poly[i], b = poly[i + 1]
             let dx = Float(b.x - a.x), dy = Float(b.y - a.y)
-            let len = max(hypot(dx, dy), 0.0001)
-            let nx = -dy / len * halfW, ny = dx / len * halfW
-            let p0L = MetalStrokeVertex(position: SIMD2(Float(a.x) + nx, Float(a.y) + ny), color: col, edgeDist: -1, pressure: avgPressure, flags: flags)
-            let p0R = MetalStrokeVertex(position: SIMD2(Float(a.x) - nx, Float(a.y) - ny), color: col, edgeDist: 1, pressure: avgPressure, flags: flags)
-            let p1L = MetalStrokeVertex(position: SIMD2(Float(b.x) + nx, Float(b.y) + ny), color: col, edgeDist: -1, pressure: avgPressure, flags: flags)
-            let p1R = MetalStrokeVertex(position: SIMD2(Float(b.x) - nx, Float(b.y) - ny), color: col, edgeDist: 1, pressure: avgPressure, flags: flags)
+            let len = hypot(dx, dy)
+            guard len > 0.0001 else { continue }
+            defer { arcDist += len }
+            if stroke.tool == .dashed && (arcDist.truncatingRemainder(dividingBy: dashPeriod)) > dashOn {
+                continue
+            }
+            let prA = Float(min(max(pressures[i], 0.05), 1.0))
+            let prB = Float(min(max(pressures[i + 1], 0.05), 1.0))
+            let wA: Float = stroke.tool.isHighlighter ? baseHalfW : baseHalfW * (0.55 + prA * 0.90)
+            let wB: Float = stroke.tool.isHighlighter ? baseHalfW : baseHalfW * (0.55 + prB * 0.90)
+            let ux = -dy / len, uy = dx / len
+            let p0L = MetalStrokeVertex(position: SIMD2(Float(a.x) + ux * wA, Float(a.y) + uy * wA), color: col, edgeDist: -1, pressure: prA, flags: flags)
+            let p0R = MetalStrokeVertex(position: SIMD2(Float(a.x) - ux * wA, Float(a.y) - uy * wA), color: col, edgeDist: 1, pressure: prA, flags: flags)
+            let p1L = MetalStrokeVertex(position: SIMD2(Float(b.x) + ux * wB, Float(b.y) + uy * wB), color: col, edgeDist: -1, pressure: prB, flags: flags)
+            let p1R = MetalStrokeVertex(position: SIMD2(Float(b.x) - ux * wB, Float(b.y) - uy * wB), color: col, edgeDist: 1, pressure: prB, flags: flags)
             vertices.append(contentsOf: [p0L, p0R, p1L, p1L, p0R, p1R])
         }
     }

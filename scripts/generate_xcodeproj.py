@@ -89,6 +89,7 @@ def generate() -> str:
     info_fr = add_file("Resources/Info.plist", "text.plist.xml", None)
     ent_fr = add_file("Resources/Notefold.entitlements", "text.plist.entitlements", None)
     widget_info_fr = add_file("Extensions/NotefoldWidgets/Info.plist", "text.plist.xml", None)
+    widget_ent_fr = add_file("Extensions/NotefoldWidgets/NotefoldWidgets.entitlements", "text.plist.entitlements", None)
     sbom_fr = add_file("sbom.cdx.json", "text.json", None)
 
     app_product_fr = oid("product:Notefold.app")
@@ -209,6 +210,7 @@ def generate() -> str:
 \t\t\tisa = XCBuildConfiguration;
 \t\t\tbuildSettings = {{
 \t\t\t\tAPPLICATION_EXTENSION_API_ONLY = YES;
+\t\t\t\tCODE_SIGN_ENTITLEMENTS = Extensions/NotefoldWidgets/NotefoldWidgets.entitlements;
 \t\t\t\tCODE_SIGN_STYLE = Automatic;
 \t\t\t\tCURRENT_PROJECT_VERSION = 1;
 \t\t\t\tGENERATE_INFOPLIST_FILE = NO;
@@ -299,6 +301,7 @@ def generate() -> str:
 \t\t\t\t{info_fr} /* Info.plist */,
 \t\t\t\t{ent_fr} /* Notefold.entitlements */,
 \t\t\t\t{widget_info_fr} /* Info.plist */,
+\t\t\t\t{widget_ent_fr} /* NotefoldWidgets.entitlements */,
 \t\t\t\t{sbom_fr} /* sbom.cdx.json */,
 \t\t\t\t{products_group_id} /* Products */,
 \t\t\t);

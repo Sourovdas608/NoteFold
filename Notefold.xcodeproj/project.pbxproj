@@ -81,6 +81,7 @@
 		498FEB9808403E5206224316 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Resources/Info.plist"; sourceTree = "<group>"; };
 		C722296AABDFCB57C0EA1D52 /* Notefold.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "Resources/Notefold.entitlements"; sourceTree = "<group>"; };
 		CA70C944407981436E5D8F40 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Extensions/NotefoldWidgets/Info.plist"; sourceTree = "<group>"; };
+		C1B6EC25156E517512740CE1 /* NotefoldWidgets.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "Extensions/NotefoldWidgets/NotefoldWidgets.entitlements"; sourceTree = "<group>"; };
 		6EC67E41BE8F663D2DEA955F /* sbom.cdx.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "sbom.cdx.json"; sourceTree = "<group>"; };
 		DBF2FC62686FA97E174353D9 /* Notefold.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Notefold.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		2E485287BC4B85D804B54725 /* NotefoldWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = NotefoldWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -136,6 +137,7 @@
 				498FEB9808403E5206224316 /* Info.plist */,
 				C722296AABDFCB57C0EA1D52 /* Notefold.entitlements */,
 				CA70C944407981436E5D8F40 /* Info.plist */,
+				C1B6EC25156E517512740CE1 /* NotefoldWidgets.entitlements */,
 				6EC67E41BE8F663D2DEA955F /* sbom.cdx.json */,
 				29EDD0D23FD960D29527684D /* Products */,
 			);
@@ -394,6 +396,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Extensions/NotefoldWidgets/NotefoldWidgets.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -419,6 +422,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Extensions/NotefoldWidgets/NotefoldWidgets.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = NO;

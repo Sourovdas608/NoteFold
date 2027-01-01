@@ -109,6 +109,14 @@ public enum BiometricResult: Sendable, Equatable {
     case failed(String)
 }
 
+public enum BiometricAuthOutcome: @unchecked Sendable {
+    case authenticated(context: AnyObject?)
+    case biometryEnrollmentChanged
+    case cancelled
+    case unavailable(String)
+    case failed(String)
+}
+
 public enum BiometricAuthService {
     public static var isBiometryAvailable: Bool {
         #if canImport(LocalAuthentication)
@@ -136,6 +144,16 @@ public enum BiometricAuthService {
     }
 
     public static func authenticate(reason: String = "Unlock your encrypted Notefold Vault") async -> BiometricResult {
+        switch await authenticateWithContext(reason: reason) {
+        case .authenticated: return .authenticated
+        case .biometryEnrollmentChanged: return .biometryEnrollmentChanged
+        case .cancelled: return .cancelled
+        case .unavailable(let m): return .unavailable(m)
+        case .failed(let m): return .failed(m)
+        }
+    }
+
+    public static func authenticateWithContext(reason: String = "Unlock your encrypted Notefold Vault") async -> BiometricAuthOutcome {
         #if canImport(LocalAuthentication)
         let ctx = LAContext()
         ctx.localizedCancelTitle = "Use Passphrase"
@@ -145,7 +163,7 @@ public enum BiometricAuthService {
         }
         do {
             let ok = try await ctx.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason)
-            return ok ? .authenticated : .failed("Authentication did not succeed.")
+            return ok ? .authenticated(context: ctx) : .failed("Authentication did not succeed.")
         } catch let laError as LAError {
             switch laError.code {
             case .userCancel, .userFallback, .systemCancel:

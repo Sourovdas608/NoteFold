@@ -1,10 +1,10 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.5",
-  "serialNumber": "urn:uuid:cccf3fff-372d-4a00-8f35-c279f7ce9ce1",
+  "serialNumber": "urn:uuid:a8c8c20c-ab3f-4f5c-9162-85ea7735034d",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-12-31T02:13:09.811968+00:00",
+    "timestamp": "2027-01-01T01:34:41.791797+00:00",
     "component": {
       "type": "application",
       "name": "Notefold",

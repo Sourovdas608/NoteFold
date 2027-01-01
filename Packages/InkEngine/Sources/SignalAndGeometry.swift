@@ -217,9 +217,17 @@ public struct SpatialQuadTree<Item: Sendable>: Sendable {
             self.bounds = bounds
             self.depth = depth
         }
+
+        func deepCopy() -> Node {
+            let copy = Node(bounds: bounds, depth: depth)
+            copy.entries = entries
+            copy.children = children?.map { $0.deepCopy() }
+            return copy
+        }
     }
 
-    private let root: Node
+    private var root: Node
+    private var overflow: [Entry] = []
     private let maxEntriesPerNode = 16
     private let maxDepth = 8
     private var idMap: [UUID: NFRect] = [:]
@@ -230,19 +238,40 @@ public struct SpatialQuadTree<Item: Sendable>: Sendable {
 
     public var count: Int { idMap.count }
 
+    private mutating func ensureUniqueRoot() {
+        if !isKnownUniquelyReferenced(&root) {
+            root = root.deepCopy()
+        }
+    }
+
     public mutating func insert(id: UUID, bounds: NFRect, item: Item) {
+        ensureUniqueRoot()
+        if let oldBounds = idMap.removeValue(forKey: id) {
+            remove(id: id, bounds: oldBounds, from: root)
+            overflow.removeAll { $0.id == id }
+        }
         idMap[id] = bounds
-        insert(Entry(id: id, bounds: bounds, item: item), into: root)
+        let entry = Entry(id: id, bounds: bounds, item: item)
+        if root.bounds.intersects(bounds) {
+            insert(entry, into: root)
+        } else {
+            overflow.append(entry)
+        }
     }
 
     public mutating func remove(id: UUID) {
         guard let bounds = idMap.removeValue(forKey: id) else { return }
+        ensureUniqueRoot()
         remove(id: id, bounds: bounds, from: root)
+        overflow.removeAll { $0.id == id }
     }
 
     public func query(rect: NFRect) -> [Entry] {
         var found: [Entry] = []
         query(rect: rect, in: root, out: &found)
+        for e in overflow where e.bounds.intersects(rect) {
+            found.append(e)
+        }
         return found
     }
 
@@ -255,33 +284,46 @@ public struct SpatialQuadTree<Item: Sendable>: Sendable {
         if node.children == nil {
             subdivide(node)
         }
-        var placedInChild = false
-        for child in node.children! where child.bounds.intersects(entry.bounds) {
-            // Place large straddling items inside parent to prevent duplication
-            if child.bounds.minX <= entry.bounds.minX &&
-               child.bounds.maxX >= entry.bounds.maxX &&
-               child.bounds.minY <= entry.bounds.minY &&
-               child.bounds.maxY >= entry.bounds.maxY {
-                insert(entry, into: child)
-                placedInChild = true
-                break
-            }
-        }
-        if !placedInChild {
+        if let children = node.children, let child = fittingChild(for: entry.bounds, in: children) {
+            insert(entry, into: child)
+        } else {
             node.entries.append(entry)
         }
+    }
+
+    private func fittingChild(for bounds: NFRect, in children: [Node]) -> Node? {
+        for child in children {
+            if child.bounds.minX <= bounds.minX &&
+               child.bounds.maxX >= bounds.maxX &&
+               child.bounds.minY <= bounds.minY &&
+               child.bounds.maxY >= bounds.maxY {
+                return child
+            }
+        }
+        return nil
     }
 
     private func subdivide(_ node: Node) {
         let hw = node.bounds.width * 0.5
         let hh = node.bounds.height * 0.5
         let x = node.bounds.x, y = node.bounds.y
-        node.children = [
+        let children = [
             Node(bounds: NFRect(x: x, y: y, width: hw, height: hh), depth: node.depth + 1),
             Node(bounds: NFRect(x: x + hw, y: y, width: hw, height: hh), depth: node.depth + 1),
             Node(bounds: NFRect(x: x, y: y + hh, width: hw, height: hh), depth: node.depth + 1),
             Node(bounds: NFRect(x: x + hw, y: y + hh, width: hw, height: hh), depth: node.depth + 1),
         ]
+        node.children = children
+        // Redistribute existing entries into fitting children while keeping straddlers on parent.
+        let existing = node.entries
+        node.entries.removeAll(keepingCapacity: true)
+        for e in existing {
+            if let child = fittingChild(for: e.bounds, in: children) {
+                insert(e, into: child)
+            } else {
+                node.entries.append(e)
+            }
+        }
     }
 
     private func remove(id: UUID, bounds: NFRect, from node: Node) {
